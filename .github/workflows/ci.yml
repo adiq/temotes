@@ -100,7 +100,7 @@ jobs:
       - name: Regenerate web/openapi/v2.yaml
         run: |
           mkdir -p web/openapi
-          go run ./cmd/temotes openapi -format yaml -o web/openapi/v2.yaml
+          PUBLIC_BASE_URL=https://emotes.adamcy.pl go run ./cmd/temotes openapi -format yaml -o web/openapi/v2.yaml
 
       - name: Check for drift
         run: |

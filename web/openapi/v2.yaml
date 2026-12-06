@@ -803,6 +803,8 @@ paths:
       summary: List providers
       tags:
         - Meta
+servers:
+  - url: https://emotes.adamcy.pl
 tags:
   - description: Emote lists and image redirects.
     name: Emotes

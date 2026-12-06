@@ -48,7 +48,7 @@ vuln: ## Scan dependencies for known vulnerabilities
 .PHONY: openapi
 openapi: ## Regenerate web/openapi/v2.yaml from the code
 	@mkdir -p web/openapi
-	go run $(PKG) openapi -format yaml -o web/openapi/v2.yaml
+	PUBLIC_BASE_URL=https://emotes.adamcy.pl go run $(PKG) openapi -format yaml -o web/openapi/v2.yaml
 
 .PHONY: docker
 docker: ## Build the Docker image (IMAGE=temotes:local by default)

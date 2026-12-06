@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -110,7 +111,7 @@ func newConfig(d Deps) huma.Config {
 	cfg := huma.DefaultConfig("temotes API", version)
 	cfg.Info.Description = "Aggregated Twitch chat emotes from Twitch, 7TV, BetterTTV and FrankerFaceZ.\n\n" +
 		"Emote lists report a per-provider status; a failing provider never fails a request. " +
-		"Errors are RFC 9457 problem+json documents."
+		"Boolean fields are omitted when false. Errors are RFC 9457 problem+json documents."
 	// No $schema links in bodies and no lazily built (racy) spec routes:
 	// the document is generated once and served by serveDocument.
 	cfg.CreateHooks = nil
@@ -182,15 +183,31 @@ func (c cacheCtlContext) Unwrap() huma.Context { return c.humaCtx }
 
 // ---- inputs and outputs ---------------------------------------------------------
 
-// ListFilters are the optional query filters of the list routes.
+// ListFilters are the optional query parameters of the list routes. See
+// select.go for the selection rules.
 type ListFilters struct {
-	Formats  []string `query:"formats" enum:"webp,avif,gif,png" doc:"Keep only these image formats (comma-separated)."`
-	Theme    string   `query:"theme" enum:"light,dark" doc:"Keep only Twitch images for this background; other providers are unaffected."`
-	Animated string   `query:"animated" enum:"true,false" doc:"true: animated renditions only where an emote has them; false: static renditions only (emotes without one are omitted)."`
-	Scales   []int    `query:"scales" enum:"1,2,3,4" doc:"Keep only these scales (comma-separated)."`
+	Formats  []string `query:"formats" enum:"webp,avif,gif,png,all" doc:"Ordered format preference, comma-separated, no duplicates (e.g. avif,webp): each emote gets the first listed format it has, or its provider default when it has none of them. all (on its own) returns every format and both animation states instead. Default: the provider default format of each emote."`
+	Theme    string   `query:"theme" enum:"light,dark,all" doc:"Background of Twitch images (other providers have no theme): dark (default) or light, falling back to the theme an emote has; all returns both."`
+	Animated string   `query:"animated" enum:"true,false" doc:"Unset or true: the animated rendition when the emote has one, else the static one. false: static renditions only (emotes without one are omitted). With formats=all, unset returns both states and true keeps only the animated renditions of emotes that have them."`
+	Scales   []int    `query:"scales" enum:"1,2,3,4" doc:"Keep only these scales (comma-separated); emotes left without an image are omitted. Default: every scale."`
 }
 
 const providersDoc = "Providers, comma- or dot-separated (e.g. `7tv,bttv`), or `all` for every provider in canonical order. Case-insensitive; duplicates are rejected."
+
+// selectionDoc describes the image selection of the list routes.
+const selectionDoc = "\n\n" +
+	"**Images.** By default each emote lists one format and at most one image per scale:\n\n" +
+	"- *Animation*: the animated rendition when the emote has one, else the static one (`animated=false`: static only).\n" +
+	"- *Format*: the provider default, i.e. the format of the emote's first image (in the documented image order: scale, then webp, avif, gif, png, static before animated) " +
+	"with the wanted animation state. Today: 7TV webp; BetterTTV its only format; FrankerFaceZ png, or webp for animated emotes; Twitch png, or gif for animated emotes.\n" +
+	"- `formats` is an ordered preference: each emote gets the first listed format it has, else its provider default. " +
+	"The chosen format wins over the animation preference: within it the wanted animation state is used when available, else whatever the format has " +
+	"(e.g. `formats=png` on an animated Twitch emote returns the static png).\n" +
+	"- `formats=all` returns every format and both animation states (still subject to `animated`, `theme` and `scales` when given).\n" +
+	"- *Theme* (Twitch images only): `dark` by default; `theme=light`, or `theme=all` for both.\n" +
+	"- `scales` keeps only the given scales (default: all).\n\n" +
+	"The emote-level `animated` and `zero_width` flags describe the emote and do not depend on these parameters. " +
+	"Boolean fields (`animated`, `zero_width`) are omitted when false."
 
 type globalListInput struct {
 	Providers string `path:"providers" doc:"Providers, comma- or dot-separated, or all." example:"all"`
@@ -203,15 +220,22 @@ type channelListInput struct {
 	ListFilters
 }
 
+// Platforms are the streaming platforms of the channel route, in the order
+// documented.
+var Platforms = []emote.Platform{emote.PlatformTwitch}
+
 type channelInput struct {
-	Channel string `path:"channel" doc:"Twitch login or numeric user id." example:"adiq"`
+	// Platform is validated by the handler (an unknown platform is a 404,
+	// not a 422); its enum is added to the document in register.
+	Platform string `path:"platform" doc:"Streaming platform."`
+	Channel  string `path:"channel" doc:"Login or numeric user id on the platform." example:"adiq"`
 }
 
 // ImageQuery are the optional query parameters of the image routes.
 type ImageQuery struct {
 	Scale    int    `query:"scale" minimum:"1" maximum:"4" doc:"Scale to return (1-4). Default: the largest available."`
-	Format   string `query:"format" enum:"webp,avif,gif,png" doc:"Format to return. Default: the first available of webp, avif, gif, png."`
-	Theme    string `query:"theme" enum:"light,dark" default:"dark" doc:"Preferred background for Twitch images."`
+	Format   string `query:"format" enum:"webp,avif,gif,png" doc:"Format to return (404 when the emote does not have it). Default: the provider default, i.e. the format of the emote's first rendition with the wanted animation state."`
+	Theme    string `query:"theme" enum:"light,dark" default:"dark" doc:"Preferred background for Twitch images (an emote lacking it keeps the theme it has)."`
 	Animated bool   `query:"animated" default:"true" doc:"true: the animated rendition when the emote has one; false: a static rendition only."`
 }
 
@@ -288,7 +312,7 @@ func (h *handler) register(api huma.API) {
 		Method:      http.MethodGet,
 		Path:        "/v2/global/emotes/{providers}",
 		Summary:     "List global emotes",
-		Description: "Global emotes of the given providers. " + providersDoc,
+		Description: "Global emotes of the given providers. " + providersDoc + selectionDoc,
 		Tags:        []string{"Emotes"},
 		Errors:      []int{http.StatusBadRequest, http.StatusUnprocessableEntity},
 		Responses:   jsonResp("Emote list.", listSchema, true),
@@ -299,7 +323,7 @@ func (h *handler) register(api huma.API) {
 		Method:      http.MethodGet,
 		Path:        "/v2/channels/{channel}/emotes/{providers}",
 		Summary:     "List channel emotes",
-		Description: "Emotes active in a channel. " + providersDoc,
+		Description: "Emotes active in a channel. " + providersDoc + selectionDoc,
 		Tags:        []string{"Emotes"},
 		Errors:      []int{http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusServiceUnavailable},
 		Responses:   jsonResp("Emote list.", listSchema, true),
@@ -308,12 +332,28 @@ func (h *handler) register(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "get-channel",
 		Method:      http.MethodGet,
-		Path:        "/v2/channels/{channel}",
+		Path:        "/v2/channels/{platform}/{channel}",
 		Summary:     "Resolve a channel",
+		Description: "Looks a channel up on a streaming platform by login or numeric id. Only `twitch` is supported; an unknown platform is a 404.",
 		Tags:        []string{"Channels"},
 		Errors:      []int{http.StatusNotFound, http.StatusServiceUnavailable},
 		Responses:   jsonResp("The channel.", chanSchema, false),
 	}, h.channel)
+	// Document {platform} as an enum without letting huma validate it (an
+	// unknown platform is a 404 from the handler, not a 422): the
+	// documented parameter gets its own copy of the schema.
+	if pi := api.OpenAPI().Paths["/v2/channels/{platform}/{channel}"]; pi != nil && pi.Get != nil {
+		for _, prm := range pi.Get.Parameters {
+			if prm.Name == "platform" && prm.Schema != nil {
+				sc := *prm.Schema
+				sc.Enum = make([]any, len(Platforms))
+				for i, p := range Platforms {
+					sc.Enum[i] = string(p)
+				}
+				prm.Schema = &sc
+			}
+		}
+	}
 
 	imageDesc := "Redirects (307) to the best matching image of the first provider, in the given order, that has an emote with this exact code."
 	huma.Register(api, huma.Operation{
@@ -384,6 +424,9 @@ func (h *handler) channelEmotes(ctx context.Context, in *channelListInput) (*raw
 }
 
 func (h *handler) channel(ctx context.Context, in *channelInput) (*rawOutput, error) {
+	if !slices.Contains(Platforms, emote.Platform(in.Platform)) {
+		return nil, huma.Error404NotFound("unknown platform", &huma.ErrorDetail{Location: "path.platform", Value: in.Platform})
+	}
 	u, err := h.resolve(ctx, in.Channel)
 	if err != nil {
 		return nil, err
@@ -448,9 +491,9 @@ func (h *handler) list(ctx context.Context, scope service.Scope, u *service.User
 	}}, nil
 }
 
-// assemble builds the list body. Without filters it splices the sets'
-// pre-encoded fragments; with filters it encodes the filtered emotes once
-// (the result is cached by the caller).
+// assemble builds the list body. For the default view it splices the
+// sets' pre-encoded fragments; with filters it encodes the selected emotes
+// once (the result is cached by the caller).
 func (h *handler) assemble(res *service.Result, u *service.User, f Filter) []byte {
 	var filtered [service.MaxProviders][]byte
 	var counts [service.MaxProviders]int
@@ -526,9 +569,6 @@ func (h *handler) image(ctx context.Context, scope service.Scope, rawProviders, 
 		return nil, err
 	}
 	pref := ImagePref{Scale: q.Scale, Format: emote.Format(q.Format), Theme: emote.Theme(q.Theme), Animated: q.Animated}
-	if pref.Theme == "" {
-		pref.Theme = emote.ThemeDark
-	}
 	emoteFound := false
 	for i := 0; i < res.Len(); i++ {
 		s := res.At(i).Set
@@ -603,26 +643,39 @@ func (h *handler) lookup(name string) (emote.Provider, bool) {
 
 func parseFilters(in *ListFilters) (Filter, error) {
 	var f Filter
+	invalid := func(loc, msg string, v any) error {
+		return huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{Location: loc, Message: msg, Value: v})
+	}
 	for _, s := range in.Formats {
-		f.Formats |= formatBit(emote.Format(strings.ToLower(s)))
+		s = strings.ToLower(s)
+		if s == "all" {
+			if len(in.Formats) > 1 {
+				return f, invalid("query.formats", "all cannot be combined with other formats", in.Formats)
+			}
+			f.AllFormats = true
+			continue
+		}
+		if !f.AddPref(emote.Format(s)) {
+			return f, invalid("query.formats", "duplicate or unknown format "+s, in.Formats)
+		}
 	}
 	switch in.Theme {
 	case "light":
-		f.Theme = emote.ThemeLight
-	case "dark":
-		f.Theme = emote.ThemeDark
+		f.Theme = ThemeLight
+	case "all":
+		f.Theme = ThemeAll
 	}
 	switch in.Animated {
 	case "true":
-		f.Animated = AnimatedPrefer
+		f.Animated = AnimatedTrue
 	case "false":
-		f.Animated = AnimatedStatic
+		f.Animated = AnimatedFalse
 	}
 	for _, s := range in.Scales {
 		if s < 1 || s > 4 {
-			return f, huma.Error422UnprocessableEntity("validation failed", &huma.ErrorDetail{Location: "query.scales", Message: "scale must be 1-4", Value: s})
+			return f, invalid("query.scales", "scale must be 1-4", s)
 		}
 		f.Scales |= 1 << (s - 1)
 	}
-	return f, nil
+	return f.Canonical(), nil
 }

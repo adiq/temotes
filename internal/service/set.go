@@ -51,8 +51,9 @@ func (s *Set) Len() int { return len(s.emotes) }
 // Fragment returns the pre-encoded array elements for an encoder.
 func (s *Set) Fragment(id EncoderID) []byte { return s.fragments[id] }
 
-// Hash is a content hash over every fragment: equal hashes mean identical
-// output for every API version. It is stable across processes.
+// Hash is a content hash over every fragment and the normalised emotes:
+// equal hashes mean identical data and output for every API version. It is
+// stable across processes.
 func (s *Set) Hash() uint64 { return s.hash }
 
 // Lookup returns the first emote whose code is exactly code (case-sensitive),
@@ -81,6 +82,12 @@ func buildSet(p emote.Provider, emotes []emote.Emote, encoders []Encoder) *Set {
 		s.fragments[i] = f[:len(f):len(f)]
 		_, _ = d.Write([]byte{0xff, byte(i)})
 		_, _ = d.Write(f)
+	}
+	// The normalised emotes too: a fragment may hold only part of them (a
+	// default view), while filtered responses keyed by this hash read all.
+	if enc, err := (setCodec{}).Encode(s); err == nil {
+		_, _ = d.Write([]byte{0xfe})
+		_, _ = d.Write(enc)
 	}
 	s.hash = d.Sum64()
 	for i := range emotes {

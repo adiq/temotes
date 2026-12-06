@@ -9,7 +9,7 @@ package v2
 type Image struct {
 	Scale    int    `json:"scale" enum:"1,2,3,4" doc:"Nominal size multiplier. Twitch's largest size (3.0, 112px) is reported as 4."`
 	Format   string `json:"format" enum:"webp,avif,gif,png" doc:"Image container format."`
-	Animated bool   `json:"animated" doc:"Whether this rendition is animated."`
+	Animated bool   `json:"animated,omitempty" doc:"Whether this rendition is animated; omitted when false."`
 	Theme    string `json:"theme,omitempty" enum:"light,dark" doc:"Background the rendition is designed for. Present on Twitch images only."`
 	URL      string `json:"url" format:"uri" doc:"Image URL on the provider's CDN."`
 	Width    int    `json:"width,omitempty" minimum:"1" doc:"Width in pixels, when the provider reports it."`
@@ -21,9 +21,9 @@ type Emote struct {
 	ID        string  `json:"id" doc:"The provider's own emote id."`
 	Code      string  `json:"code" doc:"The text that triggers the emote in chat (case-sensitive)."`
 	Provider  string  `json:"provider" doc:"Provider the emote comes from."`
-	Animated  bool    `json:"animated" doc:"Whether the emote is animated."`
-	ZeroWidth bool    `json:"zero_width" doc:"Whether clients overlay the emote on the previous one."`
-	Images    []Image `json:"images" doc:"Renditions ordered by scale, then format (webp, avif, gif, png), static before animated."`
+	Animated  bool    `json:"animated,omitempty" doc:"Whether the emote is animated; omitted when false. A property of the emote, independent of the image selection."`
+	ZeroWidth bool    `json:"zero_width,omitempty" doc:"Whether clients overlay the emote on the previous one; omitted when false."`
+	Images    []Image `json:"images" doc:"The selected renditions (by default one format, at most one image per scale), ordered by scale, then format (webp, avif, gif, png), static before animated."`
 }
 
 // ProviderStatus reports one provider's contribution to a list.

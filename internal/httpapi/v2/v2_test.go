@@ -3,10 +3,12 @@ package v2_test
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +20,7 @@ import (
 	"github.com/adiq/temotes/internal/emote"
 	"github.com/adiq/temotes/internal/httpapi/apitest"
 	v2 "github.com/adiq/temotes/internal/httpapi/v2"
+	"github.com/adiq/temotes/internal/service"
 )
 
 type list struct {
@@ -186,7 +189,13 @@ func TestErrors(t *testing.T) {
 	if w.Code != 404 || w.Header().Get("Cache-Control") != "public, max-age=60" {
 		t.Fatalf("unknown channel: %d %q %s", w.Code, w.Header().Get("Cache-Control"), w.Body)
 	}
-	problem(t, e, "/v2/channels/nosuchuser", 404)
+	problem(t, e, "/v2/channels/twitch/nosuchuser", 404)
+	for _, p := range []string{
+		"/v2/global/emotes/all?formats=all,webp", "/v2/global/emotes/all?formats=webp,webp", "/v2/global/emotes/all?formats=webp,WEBP",
+		"/v2/global/emotes/all?theme=none",
+	} {
+		problem(t, e, p, 422)
+	}
 	problem(t, e, "/v2/channels/999999999/emotes/7tv", 404) // numeric ids are resolved too
 	problem(t, e, "/v2/nope", 404)
 	w = e.Do(t, http.MethodPost, "/v2/providers", nil)
@@ -199,33 +208,300 @@ func TestErrors(t *testing.T) {
 
 func TestChannel(t *testing.T) {
 	e := apitest.New(t, apitest.Options{})
-	r := mustGet(t, e, "/v2/channels/ADIQ", 200)
+	r := mustGet(t, e, "/v2/channels/twitch/ADIQ", 200)
 	want := `{"id":"717013","login":"adiq","display_name":"adiq","avatar":"https://static-cdn.jtvnw.net/jtv_user_pictures/adiq-profile_image-9ffbecb81fdacbd8-300x300.png","platform":"twitch"}`
 	if string(r.body) != want {
 		t.Fatalf("%s", r.body)
+	}
+	if !bytes.Equal(mustGet(t, e, "/v2/channels/twitch/717013", 200).body, r.body) {
+		t.Fatal("id and login differ")
+	}
+	// Unknown platforms are a 404 (not a validation error).
+	m := problem(t, e, "/v2/channels/kick/adiq", 404)
+	if m["detail"] != "unknown platform" {
+		t.Fatalf("unknown platform: %v", m)
+	}
+	problem(t, e, "/v2/channels/Twitch/adiq", 404) // platforms are lower case
+	// The old one-segment route is gone: the standard v2 404.
+	for _, p := range []string{"/v2/channels/adiq", "/v2/channels/twitch/adiq/extra"} {
+		if m := problem(t, e, p, 404); m["detail"] != "no such route" {
+			t.Fatalf("%s: %v", p, m)
+		}
+	}
+	// The list and image routes under /v2/channels/{channel}/ are unchanged.
+	mustGet(t, e, "/v2/channels/adiq/emotes/7tv", 200)
+	if m := problem(t, e, "/v2/channels/twitch/emotes/7tv", 404); m["detail"] != "channel not found" {
+		t.Fatalf("channel named twitch: %v", m)
+	}
+}
+
+// domain returns the normalised global emotes of every provider, keyed by
+// provider and id.
+func domain(t *testing.T, e *apitest.Env) map[string]emote.Emote {
+	t.Helper()
+	res, err := e.Service.Emotes(context.Background(), service.GlobalScope(), v2.DefaultProviders)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]emote.Emote{}
+	for i := 0; i < res.Len(); i++ {
+		for _, em := range res.At(i).Set.Emotes() {
+			out[string(em.Provider)+"/"+em.ID] = em
+		}
+	}
+	return out
+}
+
+func hasAnimated(imgs []emote.Image) bool {
+	return slices.ContainsFunc(imgs, func(im emote.Image) bool { return im.Animated })
+}
+
+func formatsOf(imgs []emote.Image) []emote.Format {
+	var out []emote.Format
+	for _, im := range imgs {
+		if !slices.Contains(out, im.Format) {
+			out = append(out, im.Format)
+		}
+	}
+	return out
+}
+
+func scalesOf(imgs []emote.Image) []int {
+	var out []int
+	for _, im := range imgs {
+		if !slices.Contains(out, im.Scale) {
+			out = append(out, im.Scale)
+		}
+	}
+	return out
+}
+
+// filtered fetches a global list with query q and checks its invariants:
+// counts add up and every emote has images.
+func filtered(t *testing.T, e *apitest.Env, q string) list {
+	t.Helper()
+	l := decodeList(t, mustGet(t, e, "/v2/global/emotes/all?"+q, 200).body)
+	n := 0
+	for _, p := range l.Providers {
+		n += p.Count
+	}
+	if n != len(l.Emotes) || n == 0 {
+		t.Fatalf("%s: counts %d vs %d emotes", q, n, len(l.Emotes))
+	}
+	for _, em := range l.Emotes {
+		if len(em.Images) == 0 {
+			t.Fatalf("%s: emote %s without images", q, em.Code)
+		}
+	}
+	return l
+}
+
+func TestDefaultSelection(t *testing.T) {
+	e := apitest.New(t, apitest.Options{})
+	r := mustGet(t, e, "/v2/global/emotes/all", 200)
+	// False booleans are omitted; true ones are present.
+	for _, f := range []string{`"animated":false`, `"zero_width":false`} {
+		if bytes.Contains(r.body, []byte(f)) {
+			t.Fatalf("default list contains %s", f)
+		}
+	}
+	for _, f := range []string{`"animated":true`, `"zero_width":true`} {
+		if !bytes.Contains(r.body, []byte(f)) {
+			t.Fatalf("default list lacks %s", f)
+		}
+	}
+	full := domain(t, e)
+	l := filtered(t, e, "")
+	if len(l.Emotes) != len(full) {
+		t.Fatalf("default list has %d emotes, domain %d", len(l.Emotes), len(full))
+	}
+	// The provider default format per provider.
+	want := map[emote.Provider]func(d emote.Emote) emote.Format{
+		emote.SevenTV: func(emote.Emote) emote.Format { return emote.FormatWEBP },
+		emote.BTTV:    func(d emote.Emote) emote.Format { return d.Images[0].Format },
+		emote.FFZ: func(d emote.Emote) emote.Format {
+			if hasAnimated(d.Images) {
+				return emote.FormatWEBP
+			}
+			return emote.FormatPNG
+		},
+		emote.Twitch: func(d emote.Emote) emote.Format {
+			if hasAnimated(d.Images) {
+				return emote.FormatGIF
+			}
+			return emote.FormatPNG
+		},
+	}
+	seen := map[string]bool{}
+	for _, em := range l.Emotes {
+		d := full[string(em.Provider)+"/"+em.ID]
+		if em.Animated != d.Animated || em.ZeroWidth != d.ZeroWidth {
+			t.Fatalf("%s: flags changed", em.Code)
+		}
+		if em.Provider == emote.BTTV && len(formatsOf(d.Images)) != 1 {
+			t.Fatalf("BTTV emote %s has several formats", em.Code)
+		}
+		if !slices.Equal(scalesOf(em.Images), scalesOf(d.Images)) {
+			t.Fatalf("%s: scales %v, domain %v", em.Code, scalesOf(em.Images), scalesOf(d.Images))
+		}
+		anim := hasAnimated(d.Images)
+		for i, im := range em.Images {
+			if i > 0 && im.Scale <= em.Images[i-1].Scale {
+				t.Fatalf("%s: more than one image per scale: %+v", em.Code, em.Images)
+			}
+			if im.Format != want[em.Provider](d) || im.Animated != anim {
+				t.Fatalf("%s %s: image %+v", em.Provider, em.Code, im)
+			}
+			if (im.Theme != "") != (em.Provider == emote.Twitch) || (im.Theme != "" && im.Theme != emote.ThemeDark) {
+				t.Fatalf("%s: theme of %+v", em.Code, im)
+			}
+		}
+		seen[string(em.Provider)+"/"+string(em.Images[0].Format)] = true
+	}
+	for _, k := range []string{"7tv/webp", "bttv/png", "bttv/gif", "ffz/png", "twitch/png", "twitch/gif"} {
+		if !seen[k] {
+			t.Errorf("fixtures never exercised %s", k)
+		}
+	}
+}
+
+func TestFormatPreference(t *testing.T) {
+	e := apitest.New(t, apitest.Options{})
+	full := domain(t, e)
+	// expect is the selection oracle for a preference list.
+	expect := func(d emote.Emote, prefs []emote.Format) (emote.Format, bool) {
+		anim := hasAnimated(d.Images)
+		f := emote.Format("")
+		for _, p := range prefs {
+			if slices.ContainsFunc(d.Images, func(im emote.Image) bool { return im.Format == p }) {
+				f = p
+				break
+			}
+		}
+		if f == "" {
+			for _, im := range d.Images {
+				if im.Animated == anim {
+					f = im.Format
+					break
+				}
+			}
+		}
+		if !slices.ContainsFunc(d.Images, func(im emote.Image) bool { return im.Format == f && im.Animated == anim }) {
+			anim = !anim
+		}
+		return f, anim
+	}
+	for _, tc := range []struct {
+		q     string
+		prefs []emote.Format
+		saw   []string // provider/format pairs the fixtures must exercise
+	}{
+		// 7TV has avif, BetterTTV has neither: provider default.
+		{"formats=avif,webp", []emote.Format{emote.FormatAVIF, emote.FormatWEBP}, []string{"7tv/avif", "bttv/png", "bttv/gif", "ffz/png", "twitch/png"}},
+		{"formats=webp,avif", []emote.Format{emote.FormatWEBP, emote.FormatAVIF}, []string{"7tv/webp"}},
+		// gif for animated 7TV emotes, png for static ones.
+		{"formats=gif,png", []emote.Format{emote.FormatGIF, emote.FormatPNG}, []string{"7tv/gif", "7tv/png", "bttv/gif", "bttv/png", "twitch/gif"}},
+		// The format wins over the animation: static png of animated Twitch emotes.
+		{"formats=png", []emote.Format{emote.FormatPNG}, []string{"7tv/png", "twitch/png"}},
+	} {
+		l := filtered(t, e, tc.q)
+		if len(l.Emotes) != len(full) {
+			t.Fatalf("%s: %d emotes, domain %d", tc.q, len(l.Emotes), len(full))
+		}
+		seen := map[string]bool{}
+		for _, em := range l.Emotes {
+			d := full[string(em.Provider)+"/"+em.ID]
+			f, anim := expect(d, tc.prefs)
+			for _, im := range em.Images {
+				if im.Format != f || im.Animated != anim {
+					t.Fatalf("%s: %s %s image %+v; want %s animated=%v", tc.q, em.Provider, em.Code, im, f, anim)
+				}
+			}
+			seen[string(em.Provider)+"/"+string(f)] = true
+		}
+		for _, k := range tc.saw {
+			if !seen[k] {
+				t.Errorf("%s: fixtures never exercised %s", tc.q, k)
+			}
+		}
+	}
+	tw := filtered(t, e, "formats=png")
+	for _, em := range tw.Emotes {
+		if em.Code == "SipTime" && (!em.Animated || em.Images[0].Animated || em.Images[0].Format != emote.FormatPNG) {
+			t.Fatalf("formats=png on animated Twitch emote: %+v", em)
+		}
+	}
+	// The order of formats matters.
+	a := mustGet(t, e, "/v2/global/emotes/7tv?formats=avif,webp", 200)
+	b := mustGet(t, e, "/v2/global/emotes/7tv?formats=webp,avif", 200)
+	if bytes.Equal(a.body, b.body) || a.h.Get("Etag") == b.h.Get("Etag") {
+		t.Fatal("formats=avif,webp and webp,avif must differ")
+	}
+}
+
+func TestFormatsAll(t *testing.T) {
+	e := apitest.New(t, apitest.Options{})
+	full := domain(t, e)
+	// formats=all&theme=all: every image, as normalised.
+	l := filtered(t, e, "formats=all&theme=all")
+	if len(l.Emotes) != len(full) {
+		t.Fatalf("%d emotes, domain %d", len(l.Emotes), len(full))
+	}
+	for _, em := range l.Emotes {
+		d := full[string(em.Provider)+"/"+em.ID]
+		if !reflect.DeepEqual(em, d) {
+			t.Fatalf("formats=all&theme=all:\n got %+v\nwant %+v", em, d)
+		}
+	}
+	// formats=all keeps the default dark theme.
+	for _, em := range filtered(t, e, "formats=all").Emotes {
+		d := full[string(em.Provider)+"/"+em.ID]
+		var want []emote.Image
+		for _, im := range d.Images {
+			if im.Theme != emote.ThemeLight {
+				want = append(want, im)
+			}
+		}
+		if !slices.Equal(em.Images, want) {
+			t.Fatalf("formats=all %s:\n got %+v\nwant %+v", em.Code, em.Images, want)
+		}
+	}
+	// animated=true: emotes with animated renditions keep only those.
+	sawAnimated := false
+	pref := filtered(t, e, "formats=all&animated=true")
+	for _, em := range pref.Emotes {
+		d := full[string(em.Provider)+"/"+em.ID]
+		anim := hasAnimated(d.Images)
+		for _, im := range em.Images {
+			if im.Animated != anim {
+				t.Fatalf("formats=all&animated=true %s: %+v", em.Code, im)
+			}
+		}
+		sawAnimated = sawAnimated || anim
+		if anim && len(formatsOf(em.Images)) < 2 && em.Provider == emote.SevenTV {
+			t.Fatalf("formats=all must keep every animated format of %s", em.Code)
+		}
+	}
+	if !sawAnimated || len(pref.Emotes) != len(full) {
+		t.Fatalf("formats=all&animated=true must keep every emote (%d vs %d)", len(pref.Emotes), len(full))
+	}
+	for _, em := range filtered(t, e, "formats=all&animated=false").Emotes {
+		if hasAnimated(em.Images) {
+			t.Fatalf("formats=all&animated=false: %s", em.Code)
+		}
 	}
 }
 
 func TestFilters(t *testing.T) {
 	e := apitest.New(t, apitest.Options{})
-	all := decodeList(t, mustGet(t, e, "/v2/global/emotes/all", 200).body)
+	all := filtered(t, e, "")
 
 	check := func(q string, ok func(emote.Emote, emote.Image) bool) list {
 		t.Helper()
-		l := decodeList(t, mustGet(t, e, "/v2/global/emotes/all?"+q, 200).body)
-		if len(l.Emotes) == 0 {
-			t.Fatalf("%s: no emotes", q)
-		}
-		n := 0
-		for _, p := range l.Providers {
-			n += p.Count
-		}
-		if n != len(l.Emotes) {
-			t.Fatalf("%s: counts %d vs %d", q, n, len(l.Emotes))
-		}
+		l := filtered(t, e, q)
 		for _, em := range l.Emotes {
-			if len(em.Images) == 0 {
-				t.Fatalf("%s: emote %s without images", q, em.Code)
+			if len(formatsOf(em.Images)) != 1 {
+				t.Fatalf("%s: %s has several formats", q, em.Code)
 			}
 			for _, im := range em.Images {
 				if !ok(em, im) {
@@ -235,40 +511,54 @@ func TestFilters(t *testing.T) {
 		}
 		return l
 	}
-	check("formats=webp", func(_ emote.Emote, im emote.Image) bool { return im.Format == emote.FormatWEBP })
-	check("formats=png,gif", func(_ emote.Emote, im emote.Image) bool {
-		return im.Format == emote.FormatPNG || im.Format == emote.FormatGIF
-	})
 	check("theme=light", func(em emote.Emote, im emote.Image) bool {
-		return em.Provider != emote.Twitch || im.Theme == emote.ThemeLight
+		return (em.Provider == emote.Twitch) == (im.Theme == emote.ThemeLight)
 	})
-	check("scales=1,2", func(_ emote.Emote, im emote.Image) bool { return im.Scale <= 2 })
-	check("animated=false", func(_ emote.Emote, im emote.Image) bool { return !im.Animated })
-	pref := check("animated=true", func(em emote.Emote, im emote.Image) bool { return true })
-	// animated=true: emotes with animated renditions keep only those.
-	sawAnimated := false
-	for _, em := range pref.Emotes {
-		anim := slices.ContainsFunc(em.Images, func(im emote.Image) bool { return im.Animated })
-		static := slices.ContainsFunc(em.Images, func(im emote.Image) bool { return !im.Animated })
-		if anim && static {
-			t.Fatalf("animated=true kept static renditions of %s", em.Code)
+	both := check("theme=all", func(em emote.Emote, im emote.Image) bool { return (em.Provider == emote.Twitch) == (im.Theme != "") })
+	for _, em := range both.Emotes {
+		if em.Provider == emote.Twitch && len(em.Images) != 2*len(scalesOf(em.Images)) {
+			t.Fatalf("theme=all: %s %+v", em.Code, em.Images)
 		}
-		sawAnimated = sawAnimated || anim
 	}
-	if !sawAnimated || len(pref.Emotes) != len(all.Emotes) {
-		t.Fatalf("animated=true must keep every emote (%d vs %d)", len(pref.Emotes), len(all.Emotes))
+	check("scales=1,2", func(_ emote.Emote, im emote.Image) bool { return im.Scale <= 2 })
+	static := check("animated=false", func(_ emote.Emote, im emote.Image) bool { return !im.Animated })
+	sawAnimatedEmote := false
+	for _, em := range static.Emotes {
+		sawAnimatedEmote = sawAnimatedEmote || em.Animated // the flag describes the emote
 	}
-	combo := check("formats=webp&scales=4&animated=false&theme=dark", func(em emote.Emote, im emote.Image) bool {
-		return im.Format == emote.FormatWEBP && im.Scale == 4 && !im.Animated
+	if !sawAnimatedEmote {
+		t.Fatal("animated=false: no animated emote with a static rendition")
+	}
+	combo := check("formats=webp&scales=4&animated=false&theme=light", func(em emote.Emote, im emote.Image) bool {
+		return im.Scale == 4 && !im.Animated && (em.Provider != emote.SevenTV || im.Format == emote.FormatWEBP)
 	})
 	if len(combo.Emotes) >= len(all.Emotes) {
 		t.Fatal("combined filters filtered nothing")
 	}
-	// Filter canonicalisation: order of values does not matter.
+
+	// Canonicalisation: explicit defaults are the default view (same body,
+	// same cache entry), and the order of scales does not matter.
+	def := mustGet(t, e, "/v2/global/emotes/all", 200)
+	n := e.Responses.Len()
+	for _, q := range []string{"animated=true", "theme=dark", "scales=4,3,2,1", "animated=true&theme=dark&scales=1,2,3,4"} {
+		r := mustGet(t, e, "/v2/global/emotes/all?"+q, 200)
+		if !bytes.Equal(r.body, def.body) || r.h.Get("Etag") != def.h.Get("Etag") {
+			t.Fatalf("%s differs from the default view", q)
+		}
+	}
+	if e.Responses.Len() != n {
+		t.Fatal("explicit defaults must share the default view's cache entry")
+	}
 	a := mustGet(t, e, "/v2/global/emotes/all?formats=png,webp&scales=2,1", 200)
-	b := mustGet(t, e, "/v2/global/emotes/all?scales=1,2&formats=webp,png", 200)
+	b := mustGet(t, e, "/v2/global/emotes/all?scales=1,2&formats=png,webp", 200)
 	if !bytes.Equal(a.body, b.body) || a.h.Get("Etag") != b.h.Get("Etag") {
 		t.Fatal("equivalent filters produced different responses")
+	}
+	// With formats=all, animated=true is not the default.
+	x := mustGet(t, e, "/v2/global/emotes/all?formats=all", 200)
+	y := mustGet(t, e, "/v2/global/emotes/all?formats=all&animated=true", 200)
+	if bytes.Equal(x.body, y.body) {
+		t.Fatal("formats=all: animated=true filtered nothing")
 	}
 }
 
@@ -446,7 +736,7 @@ func TestOpenAPIDocument(t *testing.T) {
 	}
 	for _, p := range []string{
 		"/v2/providers", "/v2/global/emotes/{providers}", "/v2/channels/{channel}/emotes/{providers}",
-		"/v2/channels/{channel}", "/v2/global/emotes/{providers}/{code}/image",
+		"/v2/channels/{platform}/{channel}", "/v2/global/emotes/{providers}/{code}/image",
 		"/v2/channels/{channel}/emotes/{providers}/{code}/image",
 	} {
 		if doc.Paths[p]["get"] == nil {
@@ -470,11 +760,13 @@ func TestOpenAPIDocument(t *testing.T) {
 	}
 	reg := oapi.Components.Schemas
 	for path, schema := range map[string]string{
-		"/v2/global/emotes/all":                        "EmoteList",
-		"/v2/channels/adiq/emotes/all":                 "EmoteList",
-		"/v2/channels/twitchdev/emotes/all?scales=1,4": "EmoteList",
-		"/v2/channels/adiq":                            "Channel",
-		"/v2/providers":                                "ProviderList",
+		"/v2/global/emotes/all":                         "EmoteList",
+		"/v2/global/emotes/all?formats=all&theme=all":   "EmoteList",
+		"/v2/channels/adiq/emotes/all":                  "EmoteList",
+		"/v2/channels/twitchdev/emotes/all?scales=1,4":  "EmoteList",
+		"/v2/channels/adiq/emotes/all?formats=avif,png": "EmoteList",
+		"/v2/channels/twitch/adiq":                      "Channel",
+		"/v2/providers":                                 "ProviderList",
 	} {
 		var v any
 		if err := json.Unmarshal(mustGet(t, e, path, 200).body, &v); err != nil {
@@ -485,6 +777,24 @@ func TestOpenAPIDocument(t *testing.T) {
 		if len(res.Errors) > 0 {
 			t.Errorf("%s does not match %s: %v", path, schema, res.Errors[:min(5, len(res.Errors))])
 		}
+	}
+	// False booleans are optional in the schema; {platform} is a documented
+	// enum.
+	for name, props := range map[string][]string{"Emote": {"animated", "zero_width"}, "Image": {"animated"}} {
+		for _, p := range props {
+			if slices.Contains(reg.Map()[name].Required, p) {
+				t.Errorf("%s.%s is required", name, p)
+			}
+		}
+	}
+	var platform *huma.Param
+	for _, p := range oapi.Paths["/v2/channels/{platform}/{channel}"].Get.Parameters {
+		if p.Name == "platform" {
+			platform = p
+		}
+	}
+	if platform == nil || platform.In != "path" || !slices.Equal(platform.Schema.Enum, []any{"twitch"}) {
+		t.Fatalf("platform parameter %+v", platform)
 	}
 }
 
@@ -498,7 +808,18 @@ func TestEncodeMatchesDomainJSON(t *testing.T) {
 		}},
 		{ID: "3", Code: "x", Provider: emote.FFZ, Images: []emote.Image{}},
 	}
-	want, err := json.Marshal(es)
+	// The documented types marshalled by encoding/json.
+	doc := make([]v2.Emote, len(es))
+	for i, e := range es {
+		doc[i] = v2.Emote{ID: e.ID, Code: e.Code, Provider: string(e.Provider), Animated: e.Animated, ZeroWidth: e.ZeroWidth, Images: []v2.Image{}}
+		for _, im := range e.Images {
+			doc[i].Images = append(doc[i].Images, v2.Image{
+				Scale: im.Scale, Format: string(im.Format), Animated: im.Animated, Theme: string(im.Theme),
+				URL: im.URL, Width: im.Width, Height: im.Height,
+			})
+		}
+	}
+	want, err := json.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -105,7 +105,7 @@ responses byte for byte against recorded 1.x responses (`testdata/golden/v1`).
 Deliberate differences:
 
 - **7TV emote order** follows the 7TV v4 API (the order of the channel's
-  active emote set) instead of the order the retired v3 API used.
+  active emote set) instead of the order of the v3 GraphQL API 1.x used.
 - **FrankerFaceZ global emotes** contain only FFZ's default sets
   (`default_sets` of `/v1/set/global`), not every set the endpoint returns.
 - **Empty global results** are `[]` instead of `null`.
@@ -129,7 +129,12 @@ Images are published for `linux/amd64` and `linux/arm64`:
 | `ghcr.io/adiq/temotes/temotes` | The name 1.x was published under. It receives the same images, so existing deployments keep updating. |
 
 Tags: `latest` (newest stable release), `2`, `2.x`, `2.x.y`, `v2.x.y` and
-`sha-<commit>`. Pre-releases only get their exact version tag.
+`sha-<commit>`. Pre-releases (e.g. `v2.1.0-rc.1`) only get their exact
+version tags and `sha-<commit>`.
+
+If you run `ghcr.io/adiq/temotes/temotes:latest`, the 2.x release replaces 1.x
+on your next pull. Read [Upgrading from 1.x](#upgrading-from-1x) first; in
+particular, health checks that call `curl` or `wget` stop working.
 
 ```sh
 cp .env.example .env    # then set TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET
@@ -148,10 +153,12 @@ as a pure cache (memory limit, LRU eviction, no persistence):
 
 ```sh
 cp .env.example .env    # set TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET
-docker compose up -d                       # builds the image from this checkout
-# or use the published image:
-docker compose pull && docker compose up -d
+docker compose up -d            # pulls ghcr.io/adiq/temotes:latest, or builds it from this checkout if the pull fails
+docker compose up -d --build    # always build from this checkout
 ```
+
+Set `TEMOTES_IMAGE=ghcr.io/adiq/temotes:2` (or an exact version) in your shell
+or in a `.env` next to `compose.yaml` to pin the image.
 
 ### Docker Swarm with secrets
 
@@ -190,20 +197,22 @@ and one upstream refresh per entry.
 
 ### Binary
 
+Build from a checkout (Go 1.26, see `go.mod`); the result is a static binary:
+
 ```sh
-go install github.com/adiq/temotes/cmd/temotes@latest   # or: make build
+make build         # or: CGO_ENABLED=0 go build -trimpath -o temotes ./cmd/temotes
 export TWITCH_CLIENT_ID=... TWITCH_CLIENT_SECRET=...
-temotes            # same as `temotes serve`
+./temotes          # same as `./temotes serve`
 ```
 
 Subcommands:
 
 | Command | Purpose |
 |---|---|
-| `temotes` / `temotes serve` | Start the server. |
-| `temotes healthcheck` | Probe `/readyz` on the local server; exit 0 when ready, 1 otherwise. |
-| `temotes openapi -format yaml\|json [-o file]` | Print the v2 OpenAPI document. Needs no configuration. |
-| `temotes version` | Print version and commit. |
+| `temotes` / `temotes serve` | Start the server. Stops gracefully on SIGTERM/SIGINT. |
+| `temotes healthcheck [-url URL] [-timeout 4s]` | GET `http://127.0.0.1:<port of SERVER_ADDR>/readyz` (or `URL`); exit 0 on HTTP 200, 1 otherwise. |
+| `temotes openapi [-format json\|yaml] [-o FILE]` | Print the v2 OpenAPI document (default JSON). Needs no configuration. |
+| `temotes version` | Print version, commit, Go version and platform. |
 
 ## Configuration
 
@@ -264,11 +273,11 @@ two sets. Channel logins are resolved to Twitch user ids through a separate
 cache.
 
 - **Two tiers.** A hot in-process tier, bounded by `CACHE_MEMORY_MB` and
-  evicting the least valuable entries when full, answers almost every request.
+  evicting rarely used entries when full, answers almost every request.
   An optional Redis/Valkey tier (`REDIS_ADDR`) is shared by all replicas and
   survives restarts. Lookups go memory → Redis → upstream. Redis is only an
-  optimisation: if it is down, requests are still served from memory and
-  upstreams.
+  optimisation: if it goes down, requests are still served from memory and
+  upstreams (it must be reachable at startup, and `/readyz` reports it).
 - **Soft and hard TTLs.** Before the soft TTL an entry is fresh. Between the
   soft TTL and the hard TTL (soft × `CACHE_HARD_TTL_FACTOR`) it is served
   immediately and refreshed in the background (**stale-while-revalidate**);
@@ -317,9 +326,9 @@ Cache Rule makes it absorb most traffic for popular channels:
 temotes sends `Cache-Control: public, max-age=<min(soft TTL, 60)>,
 stale-while-revalidate=<min(soft TTL, 3600)>` on emote lists and channel
 lookups, `max-age=5` on lists where a provider is degraded, `PROXY_MAX_AGE`
-on image redirects and `no-store` on errors, so the edge never serves data
-more than a minute older than temotes itself. Responses carry strong
-`ETag`s that are identical across replicas.
+on image redirects, `max-age=min(CACHE_NEGATIVE_TTL, 60)` on "user not found"
+and `no-store` on every other error, so edge copies expire within a minute.
+Responses carry strong `ETag`s that are identical across replicas.
 
 Do not cache `/livez`, `/readyz` or the metrics port (which must not be
 reachable through the proxy at all).
@@ -331,15 +340,22 @@ reachable through the proxy at all).
 | `GET /livez` | The process is up and serving HTTP. Use for liveness. |
 | `GET /readyz` | The server is ready to take traffic. Use for readiness and load balancers. |
 
-`/readyz` pings Redis/Valkey (1 s timeout) when `REDIS_ADDR` is set and
-answers `503` if that fails; without Redis it always answers `200` once the
-server is listening. It does not call the upstream emote APIs. Both endpoints
-answer plain text `OK`, are never cached and are exempt from rate limiting.
+`/readyz` answers `503` while the server is shutting down and, when
+`REDIS_ADDR` is set, when Redis/Valkey does not answer `PING` within 1 s.
+Otherwise it answers `200`. It does not call the upstream emote APIs. Both
+endpoints answer plain text `OK`, are never cached and are exempt from rate
+limiting.
 
 The image has no shell, curl or wget (1.x shipped curl and wget for health
 checks). Use the built-in subcommand instead: `temotes healthcheck` requests
 `http://127.0.0.1:<port of SERVER_ADDR>/readyz` and exits 0 if it answered
-200, 1 otherwise.
+200, 1 otherwise. `-url` probes another URL, e.g. `/livez`.
+
+Because `/readyz` includes the Redis/Valkey ping, a Valkey outage marks
+temotes unhealthy although it keeps serving from memory and upstreams. Plain
+Docker only reports that; Swarm replaces unhealthy tasks. If you would rather
+keep temotes running through a Valkey outage under Swarm, probe liveness
+instead: `["CMD", "/temotes", "healthcheck", "-url", "http://127.0.0.1:5000/livez"]`.
 
 - **Docker:** the image declares
   `HEALTHCHECK CMD ["/temotes", "healthcheck"]`; nothing to configure.
@@ -362,6 +378,9 @@ checks). Use the built-in subcommand instead: `temotes healthcheck` requests
   readinessProbe:
     httpGet: { path: /readyz, port: 5000 }
   ```
+
+  Note that every replica's readiness fails together while the shared
+  Valkey/Redis is down, which takes all of them out of the Service.
 
 ## Metrics
 
@@ -394,9 +413,12 @@ full list is in [docs/operations.md](docs/operations.md#metrics).
   temotes).
 - **The dashboard is gone.** Use [Metrics](#metrics).
 - **The image has no shell, curl or wget** and runs as a non-root user.
-  Replace `curl`/`wget` health checks with `["CMD", "/temotes", "healthcheck"]`
-  ([Health checks](#health-checks)). The image is published under a new,
-  shorter name as well as the old one ([Docker](#docker)).
+  Replace `curl`/`wget` health checks in your compose or stack files with
+  `["CMD", "/temotes", "healthcheck"]` (or delete them; the image has one
+  built in) **before** you pull 2.x, otherwise the container is reported
+  unhealthy and Swarm keeps restarting it ([Health checks](#health-checks)).
+  The image is published under a new, shorter name as well as the old one
+  ([Docker](#docker)).
 - API behaviour changes are listed under [v1 compatibility](#v1-compatibility).
 
 ## Development

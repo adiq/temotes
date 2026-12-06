@@ -69,6 +69,7 @@ type Upstream struct {
 
 	mu        sync.Mutex
 	failing   map[string]bool   // provider name -> answer 503
+	gates     map[string]*gate  // provider name -> block until released
 	overrides map[string][]byte // fixture path -> body
 	hits      map[string]*atomic.Int64
 }
@@ -79,6 +80,7 @@ func NewUpstream(t testing.TB) *Upstream {
 	u := &Upstream{
 		dir:       filepath.Join(RepoRoot(t), "testdata", "upstream"),
 		failing:   map[string]bool{},
+		gates:     map[string]*gate{},
 		overrides: map[string][]byte{},
 		hits:      map[string]*atomic.Int64{},
 	}
@@ -95,6 +97,29 @@ func (u *Upstream) SetFailing(p emote.Provider, fail bool) {
 	u.mu.Lock()
 	u.failing[string(p)] = fail
 	u.mu.Unlock()
+}
+
+type gate struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+// Block makes requests to provider p wait until release is called. entered
+// receives one value per request that started waiting.
+func (u *Upstream) Block(p emote.Provider) (entered <-chan struct{}, release func()) {
+	g := &gate{entered: make(chan struct{}, 64), release: make(chan struct{})}
+	u.mu.Lock()
+	u.gates[string(p)] = g
+	u.mu.Unlock()
+	var once sync.Once
+	return g.entered, func() {
+		once.Do(func() {
+			u.mu.Lock()
+			delete(u.gates, string(p))
+			u.mu.Unlock()
+			close(g.release)
+		})
+	}
 }
 
 // Override replaces a fixture (path relative to testdata/upstream, e.g.
@@ -130,7 +155,19 @@ func (u *Upstream) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	u.mu.Lock()
 	fail := u.failing[prov]
+	g := u.gates[prov]
 	u.mu.Unlock()
+	if g != nil {
+		select {
+		case g.entered <- struct{}{}:
+		default:
+		}
+		select {
+		case <-g.release:
+		case <-r.Context().Done():
+			return
+		}
+	}
 	if fail {
 		http.Error(w, `{"error":"unavailable"}`, http.StatusServiceUnavailable)
 		return

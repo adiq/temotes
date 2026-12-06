@@ -19,7 +19,7 @@ import (
 // Default endpoints.
 const (
 	DefaultHelixURL = "https://api.twitch.tv/helix"
-	DefaultTokenURL = "https://id.twitch.tv/oauth2/token"
+	DefaultTokenURL = "https://id.twitch.tv/oauth2/token" //nolint:gosec // G101: a URL, not a credential
 )
 
 // Config holds Twitch application credentials and (for tests) endpoints.

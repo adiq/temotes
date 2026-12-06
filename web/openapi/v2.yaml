@@ -1,506 +1,812 @@
-# generated — do not edit
-# Produced by `temotes openapi -format yaml -o web/openapi/v2.yaml`; the server
-# serves the same document at /v2/openapi.json.
-# PLACEHOLDER: hand-written from the v2 design until the generator output is
-# committed over it.
-openapi: 3.1.0
+components:
+  schemas:
+    Channel:
+      additionalProperties: false
+      properties:
+        avatar:
+          description: Profile image URL.
+          type: string
+        display_name:
+          description: Display name.
+          examples:
+            - adiQ
+          type: string
+        id:
+          description: Platform user id.
+          examples:
+            - "717013"
+          type: string
+        login:
+          description: Login name (lower case).
+          examples:
+            - adiq
+          type: string
+        platform:
+          description: Streaming platform.
+          enum:
+            - twitch
+          type: string
+      required:
+        - id
+        - login
+        - display_name
+        - avatar
+        - platform
+      type: object
+    Emote:
+      additionalProperties: false
+      properties:
+        animated:
+          description: Whether the emote is animated.
+          type: boolean
+        code:
+          description: The text that triggers the emote in chat (case-sensitive).
+          type: string
+        id:
+          description: The provider's own emote id.
+          type: string
+        images:
+          description: Renditions ordered by scale, then format (webp, avif, gif, png), static before animated.
+          items:
+            $ref: "#/components/schemas/Image"
+          type:
+            - array
+            - "null"
+        provider:
+          description: Provider the emote comes from.
+          enum:
+            - twitch
+            - 7tv
+            - bttv
+            - ffz
+          type: string
+        zero_width:
+          description: Whether clients overlay the emote on the previous one.
+          type: boolean
+      required:
+        - id
+        - code
+        - provider
+        - animated
+        - zero_width
+        - images
+      type: object
+    EmoteList:
+      additionalProperties: false
+      properties:
+        channel:
+          $ref: "#/components/schemas/Channel"
+          description: The channel (channel routes only).
+        emotes:
+          description: "Emotes: providers in requested order, upstream order within a provider."
+          items:
+            $ref: "#/components/schemas/Emote"
+          type:
+            - array
+            - "null"
+        providers:
+          description: Per-provider outcome, in requested order.
+          items:
+            $ref: "#/components/schemas/ProviderStatus"
+          type:
+            - array
+            - "null"
+      required:
+        - providers
+        - emotes
+      type: object
+    ErrorDetail:
+      additionalProperties: false
+      properties:
+        location:
+          description: Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id'
+          type: string
+        message:
+          description: Error message text
+          type: string
+        value:
+          description: The value at the given location
+      type: object
+    ErrorModel:
+      additionalProperties: false
+      properties:
+        detail:
+          description: A human-readable explanation specific to this occurrence of the problem.
+          examples:
+            - Property foo is required but is missing.
+          type: string
+        errors:
+          description: Optional list of individual error details
+          items:
+            $ref: "#/components/schemas/ErrorDetail"
+          type:
+            - array
+            - "null"
+        instance:
+          description: A URI reference that identifies the specific occurrence of the problem.
+          examples:
+            - https://example.com/error-log/abc123
+          format: uri
+          type: string
+        status:
+          description: HTTP status code
+          examples:
+            - 400
+          format: int64
+          type: integer
+        title:
+          description: A short, human-readable summary of the problem type. This value should not change between occurrences of the error.
+          examples:
+            - Bad Request
+          type: string
+        type:
+          default: about:blank
+          description: A URI reference to human-readable documentation for the error.
+          examples:
+            - https://example.com/errors/example
+          format: uri
+          type: string
+      type: object
+    Image:
+      additionalProperties: false
+      properties:
+        animated:
+          description: Whether this rendition is animated.
+          type: boolean
+        format:
+          description: Image container format.
+          enum:
+            - webp
+            - avif
+            - gif
+            - png
+          type: string
+        height:
+          description: Height in pixels, when the provider reports it.
+          format: int64
+          minimum: 1
+          type: integer
+        scale:
+          description: Nominal size multiplier. Twitch's largest size (3.0, 112px) is reported as 4.
+          enum:
+            - 1
+            - 2
+            - 3
+            - 4
+          format: int64
+          type: integer
+        theme:
+          description: Background the rendition is designed for. Present on Twitch images only.
+          enum:
+            - light
+            - dark
+          type: string
+        url:
+          description: Image URL on the provider's CDN.
+          format: uri
+          type: string
+        width:
+          description: Width in pixels, when the provider reports it.
+          format: int64
+          minimum: 1
+          type: integer
+      required:
+        - scale
+        - format
+        - animated
+        - url
+      type: object
+    ProviderInfo:
+      additionalProperties: false
+      properties:
+        name:
+          description: Provider name as used in {providers}.
+          enum:
+            - twitch
+            - 7tv
+            - bttv
+            - ffz
+          type: string
+      required:
+        - name
+      type: object
+    ProviderList:
+      additionalProperties: false
+      properties:
+        providers:
+          description: Providers in canonical order (the order of "all").
+          items:
+            $ref: "#/components/schemas/ProviderInfo"
+          type:
+            - array
+            - "null"
+      required:
+        - providers
+      type: object
+    ProviderStatus:
+      additionalProperties: false
+      properties:
+        count:
+          description: Number of emotes from this provider in the response.
+          format: int64
+          minimum: 0
+          type: integer
+        name:
+          description: Provider name.
+          enum:
+            - twitch
+            - 7tv
+            - bttv
+            - ffz
+          type: string
+        status:
+          description: "ok: current data. degraded: stale data served because the provider is failing. not_found: the provider has no such channel. unavailable: the provider failed and nothing was cached."
+          enum:
+            - ok
+            - degraded
+            - not_found
+            - unavailable
+          type: string
+      required:
+        - name
+        - status
+        - count
+      type: object
 info:
+  description: |-
+    Aggregated Twitch chat emotes from Twitch, 7TV, BetterTTV and FrankerFaceZ.
+
+    Emote lists report a per-provider status; a failing provider never fails a request. Errors are RFC 9457 problem+json documents.
   title: temotes API
-  version: "2.0.0-preview"
-  summary: Twitch, 7TV, BetterTTV and FrankerFaceZ emotes from one API.
-  description: |
-    **v2 is a preview.** It is not deployed to the public instance yet and
-    may still change. For production use [v1](?api=v1).
-
-    v2 returns one self-describing document per request: the channel, the
-    status of every provider that was asked, and the emotes with every image
-    rendition (scale, format, animation, theme and pixel size). Errors use
-    RFC 9457 problem details.
-
-    `{providers}` is a comma- or dot-separated list of `twitch`, `7tv`,
-    `bttv`, `ffz`, or the word `all`. When the same code exists in several
-    providers, clients usually let the provider listed later win.
-
-    Each client IP may make about 60 requests per minute; see the
-    `X-RateLimit-*` headers. Responses carry an `ETag`; send it back in
-    `If-None-Match` to get a `304`.
-  license:
-    name: AGPL-3.0
-    url: https://github.com/adiq/temotes/blob/main/LICENSE
-servers:
-  - url: https://emotes.adamcy.pl
-    description: Public instance (v2 not deployed yet)
-tags:
-  - name: Providers
-  - name: Emotes
-  - name: Images
-  - name: Channels
-  - name: Meta
-
+  version: dev
+openapi: 3.1.0
 paths:
-  /v2/providers:
-    get:
-      tags: [Providers]
-      operationId: listProviders
-      summary: List providers
-      responses:
-        "200":
-          description: The providers this instance serves, in canonical order.
-          headers:
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/X-RateLimit-Remaining"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProviderList"
-              example:
-                providers:
-                  - name: twitch
-                  - name: 7tv
-                  - name: bttv
-                  - name: ffz
-        "429":
-          $ref: "#/components/responses/TooManyRequests"
-
-  /v2/global/emotes/{providers}:
-    get:
-      tags: [Emotes]
-      operationId: getGlobalEmotes
-      summary: List global emotes
-      parameters:
-        - $ref: "#/components/parameters/Providers"
-        - $ref: "#/components/parameters/Formats"
-        - $ref: "#/components/parameters/Theme"
-        - $ref: "#/components/parameters/Animated"
-        - $ref: "#/components/parameters/Scales"
-      responses:
-        "200":
-          description: Global emotes. `channel` is absent.
-          headers:
-            ETag:
-              $ref: "#/components/headers/ETag"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/X-RateLimit-Remaining"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/EmoteSet"
-        "304":
-          description: Not modified (matching `If-None-Match`).
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "429":
-          $ref: "#/components/responses/TooManyRequests"
-
   /v2/channels/{channel}:
     get:
-      tags: [Channels]
-      operationId: getChannel
-      summary: Resolve a channel
+      operationId: get-channel
       parameters:
-        - $ref: "#/components/parameters/Channel"
+        - description: Twitch login or numeric user id.
+          in: path
+          name: channel
+          required: true
+          schema:
+            description: Twitch login or numeric user id.
+            examples:
+              - adiq
+            type: string
       responses:
         "200":
-          description: The channel.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Channel"
-              example:
-                id: "717013"
-                login: adiq
-                display_name: adiq
-                avatar: https://static-cdn.jtvnw.net/jtv_user_pictures/adiq-profile_image-9ffbecb81fdacbd8-300x300.png
-                platform: twitch
+          description: The channel.
+          headers:
+            Cache-Control:
+              description: Caching policy for CDNs and browsers.
+              schema:
+                type: string
+            ETag:
+              description: Strong content hash (weak when the body is compressed).
+              schema:
+                type: string
+        "304":
+          description: Not Modified (If-None-Match matched the ETag).
         "404":
-          $ref: "#/components/responses/NotFound"
-        "429":
-          $ref: "#/components/responses/TooManyRequests"
-
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      summary: Resolve a channel
+      tags:
+        - Channels
   /v2/channels/{channel}/emotes/{providers}:
     get:
-      tags: [Emotes]
-      operationId: getChannelEmotes
-      summary: List channel emotes
-      description: |
-        Emotes enabled in one channel (global emotes are not included). A
-        provider that has no presence in the channel reports `not_found` and
-        contributes no emotes; one that failed reports `unavailable` (or
-        `degraded` when stale data was served) without failing the request.
+      description: Emotes active in a channel. Providers, comma- or dot-separated (e.g. `7tv,bttv`), or `all` for every provider in canonical order. Case-insensitive; duplicates are rejected.
+      operationId: list-channel-emotes
       parameters:
-        - $ref: "#/components/parameters/Channel"
-        - $ref: "#/components/parameters/Providers"
-        - $ref: "#/components/parameters/Formats"
-        - $ref: "#/components/parameters/Theme"
-        - $ref: "#/components/parameters/Animated"
-        - $ref: "#/components/parameters/Scales"
+        - description: Twitch login or numeric user id.
+          in: path
+          name: channel
+          required: true
+          schema:
+            description: Twitch login or numeric user id.
+            examples:
+              - adiq
+            type: string
+        - description: Providers, comma- or dot-separated, or all.
+          in: path
+          name: providers
+          required: true
+          schema:
+            description: Providers, comma- or dot-separated, or all.
+            examples:
+              - 7tv,bttv
+            type: string
+        - description: Keep only these image formats (comma-separated).
+          explode: false
+          in: query
+          name: formats
+          schema:
+            description: Keep only these image formats (comma-separated).
+            items:
+              enum:
+                - webp
+                - avif
+                - gif
+                - png
+              type: string
+            type:
+              - array
+              - "null"
+        - description: Keep only Twitch images for this background; other providers are unaffected.
+          explode: false
+          in: query
+          name: theme
+          schema:
+            description: Keep only Twitch images for this background; other providers are unaffected.
+            enum:
+              - light
+              - dark
+            type: string
+        - description: "true: animated renditions only where an emote has them; false: static renditions only (emotes without one are omitted)."
+          explode: false
+          in: query
+          name: animated
+          schema:
+            description: "true: animated renditions only where an emote has them; false: static renditions only (emotes without one are omitted)."
+            enum:
+              - "true"
+              - "false"
+            type: string
+        - description: Keep only these scales (comma-separated).
+          explode: false
+          in: query
+          name: scales
+          schema:
+            description: Keep only these scales (comma-separated).
+            items:
+              enum:
+                - 1
+                - 2
+                - 3
+                - 4
+              format: int64
+              type: integer
+            type:
+              - array
+              - "null"
       responses:
         "200":
-          description: The channel and its emotes.
-          headers:
-            ETag:
-              $ref: "#/components/headers/ETag"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/X-RateLimit-Remaining"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/EmoteSet"
-              example:
-                channel:
-                  id: "717013"
-                  login: adiq
-                  display_name: adiq
-                  avatar: https://static-cdn.jtvnw.net/jtv_user_pictures/adiq-profile_image-9ffbecb81fdacbd8-300x300.png
-                  platform: twitch
-                providers:
-                  - name: 7tv
-                    status: ok
-                    count: 14
-                emotes:
-                  - id: 01F6MXJD8R000F76KNAAV5HDGD
-                    code: Bedge
-                    provider: 7tv
-                    animated: false
-                    zero_width: false
-                    images:
-                      - scale: 1
-                        format: webp
-                        animated: false
-                        url: https://cdn.7tv.app/emote/01F6MXJD8R000F76KNAAV5HDGD/1x.webp
-                        width: 32
-                        height: 32
-                      - scale: 2
-                        format: webp
-                        animated: false
-                        url: https://cdn.7tv.app/emote/01F6MXJD8R000F76KNAAV5HDGD/2x.webp
-                        width: 64
-                        height: 64
+                $ref: "#/components/schemas/EmoteList"
+          description: Emote list.
+          headers:
+            Cache-Control:
+              description: Caching policy for CDNs and browsers.
+              schema:
+                type: string
+            ETag:
+              description: Strong content hash (weak when the body is compressed).
+              schema:
+                type: string
+            X-Temotes-Degraded:
+              description: Present ("true") when a provider is degraded or unavailable; such responses are cacheable only briefly.
+              schema:
+                type: string
         "304":
-          description: Not modified (matching `If-None-Match`).
+          description: Not Modified (If-None-Match matched the ETag).
         "400":
-          $ref: "#/components/responses/BadRequest"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Request
         "404":
-          $ref: "#/components/responses/NotFound"
-        "429":
-          $ref: "#/components/responses/TooManyRequests"
-
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      summary: List channel emotes
+      tags:
+        - Emotes
   /v2/channels/{channel}/emotes/{providers}/{code}/image:
     get:
-      tags: [Images]
-      operationId: getChannelEmoteImage
+      description: Redirects (307) to the best matching image of the first provider, in the given order, that has an emote with this exact code.
+      operationId: get-channel-emote-image
+      parameters:
+        - description: Twitch login or numeric user id.
+          in: path
+          name: channel
+          required: true
+          schema:
+            description: Twitch login or numeric user id.
+            examples:
+              - adiq
+            type: string
+        - description: Providers to search, in order.
+          in: path
+          name: providers
+          required: true
+          schema:
+            description: Providers to search, in order.
+            examples:
+              - all
+            type: string
+        - description: Emote code (case-sensitive, URL-encoded).
+          in: path
+          name: code
+          required: true
+          schema:
+            description: Emote code (case-sensitive, URL-encoded).
+            examples:
+              - Bedge
+            type: string
+        - description: "Scale to return (1-4). Default: the largest available."
+          explode: false
+          in: query
+          name: scale
+          schema:
+            description: "Scale to return (1-4). Default: the largest available."
+            format: int64
+            maximum: 4
+            minimum: 1
+            type: integer
+        - description: "Format to return. Default: the first available of webp, avif, gif, png."
+          explode: false
+          in: query
+          name: format
+          schema:
+            description: "Format to return. Default: the first available of webp, avif, gif, png."
+            enum:
+              - webp
+              - avif
+              - gif
+              - png
+            type: string
+        - description: Preferred background for Twitch images.
+          explode: false
+          in: query
+          name: theme
+          schema:
+            default: dark
+            description: Preferred background for Twitch images.
+            enum:
+              - light
+              - dark
+            type: string
+        - description: "true: the animated rendition when the emote has one; false: a static rendition only."
+          explode: false
+          in: query
+          name: animated
+          schema:
+            default: true
+            description: "true: the animated rendition when the emote has one; false: a static rendition only."
+            type: boolean
+      responses:
+        "307":
+          description: Temporary Redirect
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+            Location:
+              schema:
+                description: The image URL.
+                type: string
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Request
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
       summary: Redirect to a channel emote image
-      parameters:
-        - $ref: "#/components/parameters/Channel"
-        - $ref: "#/components/parameters/Providers"
-        - $ref: "#/components/parameters/Code"
-        - $ref: "#/components/parameters/ImageScale"
-        - $ref: "#/components/parameters/ImageFormat"
-        - $ref: "#/components/parameters/ImageTheme"
-        - $ref: "#/components/parameters/ImageAnimated"
-      responses:
-        "307":
-          $ref: "#/components/responses/ImageRedirect"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "429":
-          $ref: "#/components/responses/TooManyRequests"
-
-  /v2/global/emotes/{providers}/{code}/image:
+      tags:
+        - Emotes
+  /v2/global/emotes/{providers}:
     get:
-      tags: [Images]
-      operationId: getGlobalEmoteImage
-      summary: Redirect to a global emote image
+      description: Global emotes of the given providers. Providers, comma- or dot-separated (e.g. `7tv,bttv`), or `all` for every provider in canonical order. Case-insensitive; duplicates are rejected.
+      operationId: list-global-emotes
       parameters:
-        - $ref: "#/components/parameters/Providers"
-        - $ref: "#/components/parameters/Code"
-        - $ref: "#/components/parameters/ImageScale"
-        - $ref: "#/components/parameters/ImageFormat"
-        - $ref: "#/components/parameters/ImageTheme"
-        - $ref: "#/components/parameters/ImageAnimated"
-      responses:
-        "307":
-          $ref: "#/components/responses/ImageRedirect"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "429":
-          $ref: "#/components/responses/TooManyRequests"
-
-  /v2/openapi.json:
-    get:
-      tags: [Meta]
-      operationId: getOpenAPI
-      summary: This document, as JSON
+        - description: Providers, comma- or dot-separated, or all.
+          in: path
+          name: providers
+          required: true
+          schema:
+            description: Providers, comma- or dot-separated, or all.
+            examples:
+              - all
+            type: string
+        - description: Keep only these image formats (comma-separated).
+          explode: false
+          in: query
+          name: formats
+          schema:
+            description: Keep only these image formats (comma-separated).
+            items:
+              enum:
+                - webp
+                - avif
+                - gif
+                - png
+              type: string
+            type:
+              - array
+              - "null"
+        - description: Keep only Twitch images for this background; other providers are unaffected.
+          explode: false
+          in: query
+          name: theme
+          schema:
+            description: Keep only Twitch images for this background; other providers are unaffected.
+            enum:
+              - light
+              - dark
+            type: string
+        - description: "true: animated renditions only where an emote has them; false: static renditions only (emotes without one are omitted)."
+          explode: false
+          in: query
+          name: animated
+          schema:
+            description: "true: animated renditions only where an emote has them; false: static renditions only (emotes without one are omitted)."
+            enum:
+              - "true"
+              - "false"
+            type: string
+        - description: Keep only these scales (comma-separated).
+          explode: false
+          in: query
+          name: scales
+          schema:
+            description: Keep only these scales (comma-separated).
+            items:
+              enum:
+                - 1
+                - 2
+                - 3
+                - 4
+              format: int64
+              type: integer
+            type:
+              - array
+              - "null"
       responses:
         "200":
-          description: OpenAPI 3.1 document.
           content:
             application/json:
               schema:
-                type: object
-
-components:
-  parameters:
-    Channel:
-      name: channel
-      in: path
-      required: true
-      description: Twitch login or numeric user id.
-      schema:
-        type: string
-        pattern: "^[A-Za-z0-9_]{1,25}$"
-      example: adiq
-    Providers:
-      name: providers
-      in: path
-      required: true
-      description: Comma- or dot-separated providers, or `all`.
-      schema:
-        type: string
-        pattern: "^(all|(twitch|7tv|bttv|ffz)([.,](twitch|7tv|bttv|ffz)){0,3})$"
-      example: 7tv,bttv
-    Code:
-      name: code
-      in: path
-      required: true
-      description: Emote code, case-sensitive (URL-encode it).
-      schema:
-        type: string
-        minLength: 1
-      example: Bedge
-    Formats:
-      name: formats
-      in: query
-      description: Keep only images in these formats (comma-separated).
-      schema:
-        type: string
-      example: webp,avif
-    Theme:
-      name: theme
-      in: query
-      description: Keep only Twitch images for this background theme.
-      schema:
-        $ref: "#/components/schemas/Theme"
-    Animated:
-      name: animated
-      in: query
-      description: Keep only animated (`true`) or static (`false`) images.
-      schema:
-        type: boolean
-    Scales:
-      name: scales
-      in: query
-      description: Keep only these scales (comma-separated).
-      schema:
-        type: string
-      example: 1,2,4
-    ImageScale:
-      name: scale
-      in: query
-      description: Preferred scale; defaults to the largest.
-      schema:
-        type: integer
-        enum: [1, 2, 3, 4]
-    ImageFormat:
-      name: format
-      in: query
-      schema:
-        $ref: "#/components/schemas/Format"
-    ImageTheme:
-      name: theme
-      in: query
-      schema:
-        $ref: "#/components/schemas/Theme"
-    ImageAnimated:
-      name: animated
-      in: query
-      schema:
-        type: boolean
-
-  headers:
-    ETag:
-      description: Entity tag of the response body.
-      schema:
-        type: string
-    X-RateLimit-Remaining:
-      description: Requests left in the current window.
-      schema:
-        type: integer
-    Retry-After:
-      description: Seconds to wait before retrying.
-      schema:
-        type: integer
-
-  schemas:
-    ProviderName:
-      type: string
-      enum: [twitch, 7tv, bttv, ffz]
-    Format:
-      type: string
-      enum: [webp, avif, gif, png]
-    Theme:
-      type: string
-      enum: [light, dark]
-    ProviderList:
-      type: object
-      required: [providers]
-      properties:
-        providers:
-          type: array
-          items:
-            type: object
-            required: [name]
-            properties:
-              name:
-                $ref: "#/components/schemas/ProviderName"
-    Channel:
-      type: object
-      required: [id, login, display_name, avatar, platform]
-      properties:
-        id:
-          type: string
-          example: "717013"
-        login:
-          type: string
-          example: adiq
-        display_name:
-          type: string
-          example: adiq
-        avatar:
-          type: string
-          format: uri
-        platform:
-          type: string
-          enum: [twitch]
-    ProviderStatus:
-      type: object
-      required: [name, status, count]
-      properties:
-        name:
-          $ref: "#/components/schemas/ProviderName"
-        status:
-          type: string
-          enum: [ok, degraded, not_found, unavailable]
-        count:
-          type: integer
-          minimum: 0
-    Image:
-      type: object
-      required: [scale, format, animated, url]
-      properties:
-        scale:
-          type: integer
-          enum: [1, 2, 3, 4]
-        format:
-          $ref: "#/components/schemas/Format"
-        animated:
-          type: boolean
-        theme:
-          description: Present on Twitch images only.
-          $ref: "#/components/schemas/Theme"
-        url:
-          type: string
-          format: uri
-        width:
-          type: integer
-          description: Pixels; omitted when the provider does not say.
-        height:
-          type: integer
-          description: Pixels; omitted when the provider does not say.
-    Emote:
-      type: object
-      required: [id, code, provider, animated, zero_width, images]
-      properties:
-        id:
-          type: string
-        code:
-          type: string
-        provider:
-          $ref: "#/components/schemas/ProviderName"
-        animated:
-          type: boolean
-        zero_width:
-          type: boolean
-          description: Drawn on top of the previous emote instead of beside it.
-        images:
-          type: array
-          items:
-            $ref: "#/components/schemas/Image"
-    EmoteSet:
-      type: object
-      required: [providers, emotes]
-      properties:
-        channel:
-          $ref: "#/components/schemas/Channel"
-        providers:
-          type: array
-          items:
-            $ref: "#/components/schemas/ProviderStatus"
-        emotes:
-          type: array
-          items:
-            $ref: "#/components/schemas/Emote"
-    Problem:
-      type: object
-      description: RFC 9457 problem details.
-      properties:
-        type:
-          type: string
-          format: uri-reference
-        title:
-          type: string
-        status:
-          type: integer
-        detail:
-          type: string
-        instance:
-          type: string
-
-  responses:
-    BadRequest:
-      description: Invalid providers, code or query parameter.
-      content:
-        application/problem+json:
+                $ref: "#/components/schemas/EmoteList"
+          description: Emote list.
+          headers:
+            Cache-Control:
+              description: Caching policy for CDNs and browsers.
+              schema:
+                type: string
+            ETag:
+              description: Strong content hash (weak when the body is compressed).
+              schema:
+                type: string
+            X-Temotes-Degraded:
+              description: Present ("true") when a provider is degraded or unavailable; such responses are cacheable only briefly.
+              schema:
+                type: string
+        "304":
+          description: Not Modified (If-None-Match matched the ETag).
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Request
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: List global emotes
+      tags:
+        - Emotes
+  /v2/global/emotes/{providers}/{code}/image:
+    get:
+      description: Redirects (307) to the best matching image of the first provider, in the given order, that has an emote with this exact code.
+      operationId: get-global-emote-image
+      parameters:
+        - description: Providers to search, in order.
+          in: path
+          name: providers
+          required: true
           schema:
-            $ref: "#/components/schemas/Problem"
-          example:
-            type: about:blank
-            title: Bad Request
-            status: 400
-            detail: "unknown provider \"foo\""
-    NotFound:
-      description: Unknown channel or emote.
-      content:
-        application/problem+json:
-          schema:
-            $ref: "#/components/schemas/Problem"
-          example:
-            type: about:blank
-            title: Not Found
-            status: 404
-            detail: channel not found
-    TooManyRequests:
-      description: Rate limit reached.
-      headers:
-        Retry-After:
-          $ref: "#/components/headers/Retry-After"
-      content:
-        application/problem+json:
-          schema:
-            $ref: "#/components/schemas/Problem"
-          example:
-            type: about:blank
-            title: Too Many Requests
-            status: 429
-            detail: Rate limit reached
-    ImageRedirect:
-      description: Redirect to the image on the provider's CDN.
-      headers:
-        Location:
-          schema:
+            description: Providers to search, in order.
+            examples:
+              - all
             type: string
-            format: uri
+        - description: Emote code (case-sensitive, URL-encoded).
+          in: path
+          name: code
+          required: true
+          schema:
+            description: Emote code (case-sensitive, URL-encoded).
+            examples:
+              - Kappa
+            type: string
+        - description: "Scale to return (1-4). Default: the largest available."
+          explode: false
+          in: query
+          name: scale
+          schema:
+            description: "Scale to return (1-4). Default: the largest available."
+            format: int64
+            maximum: 4
+            minimum: 1
+            type: integer
+        - description: "Format to return. Default: the first available of webp, avif, gif, png."
+          explode: false
+          in: query
+          name: format
+          schema:
+            description: "Format to return. Default: the first available of webp, avif, gif, png."
+            enum:
+              - webp
+              - avif
+              - gif
+              - png
+            type: string
+        - description: Preferred background for Twitch images.
+          explode: false
+          in: query
+          name: theme
+          schema:
+            default: dark
+            description: Preferred background for Twitch images.
+            enum:
+              - light
+              - dark
+            type: string
+        - description: "true: the animated rendition when the emote has one; false: a static rendition only."
+          explode: false
+          in: query
+          name: animated
+          schema:
+            default: true
+            description: "true: the animated rendition when the emote has one; false: a static rendition only."
+            type: boolean
+      responses:
+        "307":
+          description: Temporary Redirect
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+            Location:
+              schema:
+                description: The image URL.
+                type: string
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Bad Request
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Redirect to a global emote image
+      tags:
+        - Emotes
+  /v2/providers:
+    get:
+      operationId: list-providers
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderList"
+          description: Providers in canonical order.
+          headers:
+            Cache-Control:
+              description: Caching policy for CDNs and browsers.
+              schema:
+                type: string
+            ETag:
+              description: Strong content hash (weak when the body is compressed).
+              schema:
+                type: string
+        "304":
+          description: Not Modified (If-None-Match matched the ETag).
+      summary: List providers
+      tags:
+        - Meta
+tags:
+  - description: Emote lists and image redirects.
+    name: Emotes
+  - description: Channel resolution.
+    name: Channels
+  - description: Service metadata.
+    name: Meta

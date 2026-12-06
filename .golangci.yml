@@ -42,8 +42,21 @@ linters:
         - G104 # unchecked errors: covered by errcheck with the exclusions above
         - G115 # integer conversions: values are range-checked where they come from config
         - G404 # math/rand for jitter and retry backoff is fine; nothing here is a secret
+        - G304 # file paths come from the operator (FOO_FILE, -o), reading them is the point
+        - G306 # the generated OpenAPI document is public; 0644 is intended
         - G705 # "XSS via taint analysis": every response is JSON or a redirect, never HTML
     # misspell: no locale, so both British and American spellings are accepted.
+    staticcheck:
+      # Defaults, minus the QF* "quick fix" style suggestions.
+      checks:
+        - all
+        - -ST1000
+        - -ST1003
+        - -ST1016
+        - -ST1020
+        - -ST1021
+        - -ST1022
+        - -QF*
     nolintlint:
       require-explanation: true
       require-specific: true
@@ -75,7 +88,7 @@ linters:
     rules:
       # Tests may use weak randomness, fixed file paths, ad-hoc servers and
       # unchecked type assertions.
-      - path: _test\.go
+      - path: (_test\.go|internal/httpapi/apitest/|internal/store/storetest/)
         linters:
           - gosec
           - bodyclose

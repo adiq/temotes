@@ -411,7 +411,8 @@ func TestResponseCache(t *testing.T) {
 	if builds != 1 || r1 != r2 || r1.ETag == "" || r1.ETag[0] != '"' {
 		t.Fatalf("builds=%d etag=%q", builds, r1.ETag)
 	}
-	if service.ETag([]byte("x")) != service.ETag([]byte("x")) || service.ETag([]byte("x")) == service.ETag([]byte("y")) {
+	x1, x2, y := service.ETag([]byte("x")), service.ETag([]byte("x")), service.ETag([]byte("y"))
+	if x1 != x2 || x1 == y {
 		t.Fatal("ETag must be content-derived")
 	}
 	// A changed set changes the key.

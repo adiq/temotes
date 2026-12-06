@@ -27,7 +27,7 @@ func Recover(log *slog.Logger) func(http.Handler) http.Handler {
 				if p == nil {
 					return
 				}
-				if p == http.ErrAbortHandler {
+				if p == http.ErrAbortHandler { //nolint:errorlint // recover() value, compared by identity as net/http documents
 					panic(p)
 				}
 				log.LogAttrs(r.Context(), slog.LevelError, "panic serving request",

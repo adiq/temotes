@@ -22,18 +22,35 @@ request is answered and where the code lives.
 
 ## Request flow
 
-ROUTES_PLACEHOLDER
+`internal/httpapi` builds one `http.ServeMux` (stdlib, Go 1.22 patterns):
+
+| Route | Served by |
+|---|---|
+| `GET /livez`, `GET /readyz` | `httpapi` (plain text, never cached, not rate limited). `/readyz` fails while shutting down and when the Redis/Valkey `PING` fails. |
+| `GET /v1/global/emotes/{services}`, `/v1/channel/{channel}/emotes/{services}`, `/v1/channel/{channel}/emotes/{services}/proxy`, `/v1/channel/{channel}/id` | `httpapi/v1`: hand-written handlers reproducing 1.x byte for byte, including its error precedence, case-insensitive paths and trailing slashes. |
+| `GET /v2/providers`, `/v2/global/emotes/{providers}`, `/v2/channels/{channel}`, `/v2/channels/{channel}/emotes/{providers}`, `.../{code}/image`, `/v2/openapi.json`, `/v2/openapi.yaml` | `httpapi/v2`: [huma](https://huma.rocks) operations for routing, validation, RFC 9457 errors and the OpenAPI 3.1 document; the hot list routes still write pre-encoded bodies themselves. |
+| anything else | JSON `404` (or `405` with `Allow` for a known path and another method); problem+json under `/v2/`. |
+
+The private listener (`METRICS_ADDR`) has its own mux from `obs.DebugMux`:
+`/metrics` and `/debug/pprof/`.
+
+`cmd/temotes` wires everything: config → logger → metrics → optional Redis
+store (must answer `PING` at startup) → shared upstream client with per-host
+concurrency limits → provider registry → `service.Service` → response cache →
+`httpapi.New`. On SIGTERM/SIGINT it marks itself not ready, stops the
+pre-warmer, and drains connections for up to `SHUTDOWN_TIMEOUT`.
 
 A channel emote request, e.g. `GET /v1/channel/adiq/emotes/7tv.bttv`:
 
 1. **Middleware** (outermost first): panic recovery → client IP (honours
    `CLIENT_IP_HEADER` only from `TRUSTED_PROXIES`) → access log → metrics
    (labelled by route pattern) → CORS → rate limiter → compression.
-2. **Parse** the provider list (`7tv.bttv`, `all`, ...) and validate it.
-3. **Resolve the channel.** A non-zero number is a Twitch user id and is used
+2. **Resolve the channel.** A non-zero number is a Twitch user id and is used
    as is (v1 rule); anything else is a login, resolved through Twitch Helix
    via the user cache (`ResolveChannel`). Unknown users are cached as
    negative entries for `CACHE_NEGATIVE_TTL`.
+3. **Parse** the provider list (`7tv.bttv`, `all`, ...) and validate it (v1
+   does this after resolving the channel, as 1.x did).
 4. **Fetch the sets.** `service.Emotes` looks up one cache entry per
    provider, keyed `set:<provider>:twitch:<user id>` (global:
    `set:<provider>:global`). If every set is fresh in memory this is a few map
@@ -97,7 +114,9 @@ JSON is not marshalled per request.
 - The shared tier stores only the normalised emotes in a compact binary
   format; fragments, hash and index are rebuilt when a set is read from Redis.
 - A response for several providers is the concatenation `[` + fragment₁ + `,`
-  + fragment₂ + ... + `]`.
+  + fragment₂ + ... + `]` (v2 wraps it in its `channel`/`providers`/`emotes`
+  object). When v2 filter parameters are given, the filtered emotes are encoded
+  once per distinct response and then cached like any other body.
 - Assembled bodies are kept in a bounded **response cache** keyed by the view,
   the scope and the content hashes and statuses of their sets. A key therefore
   never goes stale: when a set changes, the next request computes a new key and
@@ -107,7 +126,11 @@ JSON is not marshalled per request.
 - `apiutil.AppendString` encodes strings exactly like `encoding/json` (HTML
   escaping included), which keeps v1 byte-identical to 1.x.
 
-ASSEMBLY_STATUS_PLACEHOLDER
+The response cache is sized `CACHE_MEMORY_MB / 4`, clamped to 4-64 MiB, on
+top of the set caches. The channel object of v2 channel routes and the v2
+filter parameters (`formats`, `scales`, `theme`, `animated`) are part of the
+response cache key. v1 keys ignore provider statuses, since a v1 body depends
+only on the data.
 
 ## Upstreams
 

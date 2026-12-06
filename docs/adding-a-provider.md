@@ -124,7 +124,23 @@ provider.ErrNotFound)`), upstream 5xx and malformed JSON (an error that is
 
 ## 4. Register it
 
-REGISTER_PLACEHOLDER
+Providers are constructed and registered in `newProviders` in
+`cmd/temotes/serve.go`:
+
+```go
+reg, err := provider.NewRegistry(
+	twitch.NewProvider(helix),
+	seventv.New(c, sevenOpts...),
+	bttv.New(c, bttvOpts...),
+	ffz.New(c, ffzOpts...),
+	xyz.New(c, xyzOpts...), // new
+)
+```
+
+`serveHooks` in the same file lets the command's tests point each provider at
+a fake upstream; add an `xyzURL` field and pass it through `xyz.WithBaseURL`
+like the others. The per-host concurrency limits live in `hostLimits` there
+too (hosts without an entry get the default of 32 in-flight requests).
 
 The registry order is the canonical order: it is the order of `all` and of
 `/v2/providers`. Append new providers at the end so existing clients' `all`
@@ -145,7 +161,5 @@ make test lint
 Add the provider to the provider list in `README.md`, and, if it pulls in a new
 module, to `LICENSE_OF_DEPENDENCIES.md`.
 
-If the upstream host needs a concurrency limit, pass
-`upstream.WithHostLimit("api.xyz.example", n)` where the shared client is
-built. Upstream metrics are labelled by host name, so the new provider shows up
+Upstream metrics are labelled by host name, so the new provider shows up
 in `temotes_upstream_requests_total` without further changes.

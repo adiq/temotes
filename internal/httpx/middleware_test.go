@@ -59,7 +59,7 @@ func TestRecoverAfterHeadersAborts(t *testing.T) {
 		panic("late")
 	}))
 	defer func() {
-		if p := recover(); p != http.ErrAbortHandler {
+		if p := recover(); p != http.ErrAbortHandler { //nolint:errorlint // recover() value
 			t.Fatalf("want ErrAbortHandler, got %v", p)
 		}
 	}()

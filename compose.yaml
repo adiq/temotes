@@ -1,10 +1,10 @@
 # temotes + Valkey for a single host.
 #
-#   cp .env.example .env    # set TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET
-#   docker compose up -d    # builds the image from this checkout if it is not present
+#   cp .env.example .env            # set TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET
+#   docker compose up -d            # pulls TEMOTES_IMAGE; builds this checkout if the pull fails
+#   docker compose up -d --build    # always builds this checkout
 #
-# To run the published image instead of building, `docker compose pull` first
-# (or remove the `build:` key). Pin TEMOTES_IMAGE to a release tag in production.
+# Pin TEMOTES_IMAGE to a release tag in production (e.g. ghcr.io/adiq/temotes:2).
 #
 # Valkey is optional: without REDIS_ADDR temotes keeps its cache in process
 # only. It pays off when you run several replicas or want a warm cache to

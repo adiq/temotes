@@ -50,9 +50,7 @@ func resolveClientIP(r *http.Request, trusted []netip.Prefix, header string) net
 	// Flatten all header lines into one ordered list (left = client side).
 	var hops []string
 	for _, v := range values {
-		for _, part := range strings.Split(v, ",") {
-			hops = append(hops, part)
-		}
+		hops = append(hops, strings.Split(v, ",")...)
 	}
 	for i := len(hops) - 1; i >= 0; i-- {
 		a, ok := parseHop(hops[i])

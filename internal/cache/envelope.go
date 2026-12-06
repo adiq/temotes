@@ -23,7 +23,7 @@ import (
 // a cache miss by the reader.
 const (
 	envelopeVersion   byte = 1
-	envelopeHeaderLen      = 30
+	envelopeHeaderLen int  = 30
 
 	flagNegative   byte = 1 << 0
 	flagCompressed byte = 1 << 1

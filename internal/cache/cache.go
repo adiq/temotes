@@ -624,7 +624,7 @@ func (c *Cache[T]) newEntry(key string, v T, negative bool, payload []byte, stor
 }
 
 func (c *Cache[T]) weightOf(key string, v T, negative bool, payload []byte) uint32 {
-	var w uint64 = entryOverhead + uint64(len(key))
+	w := uint64(entryOverhead) + uint64(len(key))
 	switch {
 	case negative:
 	case c.weigh != nil:

@@ -31,11 +31,15 @@ set `TRUSTED_PROXIES`, and add a Cache Rule so the edge caches JSON.
 
 `CACHE_MEMORY_MB` (default 256) is a budget for cached data, not a limit on the
 process. It is split as follows: 7/8 for emote sets, 1/16 each for the two
-user lookup caches (by login and by id). RESPONSE_CACHE_SIZING_PLACEHOLDER
+user lookup caches (by login and by id), with a floor of 16 MiB. A separate
+cache of fully assembled, precompressed responses gets another
+`CACHE_MEMORY_MB / 4`, clamped to 4-64 MiB.
 The weights are estimates of resident size (emote structs, strings, and the
 pre-encoded JSON of every API version), so actual heap use is in the same
-range but not exact. Budget for the Go runtime on top: a container limit of
-about 1.5 × `CACHE_MEMORY_MB` + 64 MiB is a reasonable starting point.
+range but not exact. Leave headroom above `CACHE_MEMORY_MB` plus the response
+cache for the Go runtime and in-flight requests, and check
+`process_resident_memory_bytes` under real traffic before setting a tight
+container memory limit.
 
 A set's size grows with its emote count: every emote carries several image
 URLs, and the set is held both decoded and pre-encoded for each API version.
@@ -51,20 +55,22 @@ small for your traffic.
 temotes uses only `GET`, `SET` with `PX`/`NX`, `DEL`, `EVALSHA`/`EVAL` and
 `PING`, so Redis 6 or newer and any Valkey version work. The
 store is an optimisation: if it is unreachable at runtime, requests are served
-from memory and upstreams and the errors are logged (rate-limited). It must be
-reachable at startup.
+from memory and upstreams and the errors are logged (rate-limited), but
+`/readyz` answers 503 until it is back. It must be reachable (answer `PING`
+within 5 s) at startup.
 
 Recommended settings for a dedicated cache instance:
 
 ```text
-maxmemory 256mb               # whatever you can spare; see below
+maxmemory 256mb               # whatever you can spare
 maxmemory-policy allkeys-lru  # it is a cache: evict anything when full
 save ""                       # no RDB snapshots
 appendonly no                 # no AOF
 ```
 
-Every key temotes writes has a TTL (hard TTL + `CACHE_STALE_IF_ERROR`, so up
-to 1.5 days for channel sets with the defaults). Values larger than 1 KiB are
+Every key temotes writes has a TTL: hard TTL + `CACHE_STALE_IF_ERROR`, which
+with the defaults is about a day for emote sets and 43 days for login/id
+lookups, and `CACHE_NEGATIVE_TTL` for "not found" entries. Values larger than 1 KiB are
 zstd-compressed. If you share an instance with other applications, give
 temotes its own database (`REDIS_DB`) or prefix (`REDIS_KEY_PREFIX`) and use
 `volatile-lru` instead, so other data without a TTL is never evicted.
@@ -152,9 +158,11 @@ or omits the provider's emotes when nothing is cached. Both versions send
 `max-age=5` on such responses so CDNs do not keep them.
 
 **Container reported unhealthy.** `docker inspect --format '{{json .State.Health}}' temotes`
-shows the output of `temotes healthcheck`. It probes `127.0.0.1` on the port
-of `SERVER_ADDR`; if you set `SERVER_ADDR` to a specific non-loopback address
-the probe cannot reach it. Use `0.0.0.0:<port>`.
+shows the output of `temotes healthcheck`. Two common causes: Redis/Valkey is
+unreachable (`/readyz` answered 503; see the server log), or the probe targets
+the wrong address. It requests `/readyz` on `127.0.0.1` when the host part of
+`SERVER_ADDR` is empty or a wildcard (`0.0.0.0`, `::`), otherwise on that host,
+at the port of `SERVER_ADDR`. Pass `-url` to probe anything else.
 
 **Profiling.** With `METRICS_ADDR` set:
 `go tool pprof http://<metrics-host>:9090/debug/pprof/heap` (or `profile`,

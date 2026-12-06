@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -136,7 +137,7 @@ func (s *Service) ResolveChannel(ctx context.Context, input string) (User, error
 	})
 	switch {
 	case err != nil:
-		if errorsIsNotFound(err) {
+		if IsNotFound(err) {
 			return User{}, ErrUserNotFound
 		}
 		return User{}, err
@@ -146,19 +147,8 @@ func (s *Service) ResolveChannel(ctx context.Context, input string) (User, error
 	return u, nil
 }
 
-func errorsIsNotFound(err error) bool {
-	for e := err; e != nil; {
-		if e == provider.ErrNotFound {
-			return true
-		}
-		u, ok := e.(interface{ Unwrap() error })
-		if !ok {
-			break
-		}
-		e = u.Unwrap()
-	}
-	return isNotFound(err)
-}
+// IsNotFound reports whether err means "no such user / channel".
+func IsNotFound(err error) bool { return errors.Is(err, provider.ErrNotFound) }
 
 func hasUpper(s string) bool {
 	for i := 0; i < len(s); i++ {

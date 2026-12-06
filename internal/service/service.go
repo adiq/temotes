@@ -241,14 +241,14 @@ func New(o Options) (*Service, error) {
 		JitterFraction:  o.JitterFraction,
 		FailureCooldown: o.FailureCooldown,
 		LoadTimeout:     o.LoadTimeout,
-		Store:       o.Store,
-		Codec:       setCodec{encoders: s.encoders},
-		MemoryBytes: mem * 7 / 8,
-		Weigh:       func(st *Set) uint32 { return st.weight },
-		IsNotFound:  isNotFound,
-		Clock:       o.Clock,
-		Observer:    newObserver(o.Metrics, CacheSets),
-		Logger:      logger,
+		Store:           o.Store,
+		Codec:           setCodec{encoders: s.encoders},
+		MemoryBytes:     mem * 7 / 8,
+		Weigh:           func(st *Set) uint32 { return st.weight },
+		IsNotFound:      isNotFound,
+		Clock:           o.Clock,
+		Observer:        newObserver(o.Metrics, CacheSets),
+		Logger:          logger,
 	})
 	if err != nil {
 		return nil, err
@@ -259,15 +259,15 @@ func New(o Options) (*Service, error) {
 			JitterFraction:  o.JitterFraction,
 			FailureCooldown: o.FailureCooldown,
 			LoadTimeout:     o.LoadTimeout,
-			Store:       o.Store,
-			Namespace:   ns,
-			Codec:       userCodec{},
-			MemoryBytes: mem / 16,
-			Weigh:       func(u User) uint32 { return uint32(64 + len(u.ID) + len(u.Login) + len(u.DisplayName) + len(u.Avatar)) },
-			IsNotFound:  isNotFound,
-			Clock:       o.Clock,
-			Observer:    newObserver(o.Metrics, CacheUsers),
-			Logger:      logger,
+			Store:           o.Store,
+			Namespace:       ns,
+			Codec:           userCodec{},
+			MemoryBytes:     mem / 16,
+			Weigh:           func(u User) uint32 { return uint32(64 + len(u.ID) + len(u.Login) + len(u.DisplayName) + len(u.Avatar)) },
+			IsNotFound:      isNotFound,
+			Clock:           o.Clock,
+			Observer:        newObserver(o.Metrics, CacheUsers),
+			Logger:          logger,
 		})
 	}
 	if s.byLogin, err = newUsers("user:login:"); err != nil {
@@ -329,7 +329,9 @@ var ErrTooManyProviders = errors.New("service: too many providers")
 // registered.
 type UnknownProviderError struct{ Name emote.Provider }
 
-func (e *UnknownProviderError) Error() string { return fmt.Sprintf("service: unknown provider %q", e.Name) }
+func (e *UnknownProviderError) Error() string {
+	return fmt.Sprintf("service: unknown provider %q", e.Name)
+}
 
 // Emotes fetches the requested providers' sets for scope, concurrently and
 // independently, through the cache. A failing provider never fails the

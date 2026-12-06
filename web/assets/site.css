@@ -1,0 +1,464 @@
+/* VOICE   work: a developer tool for people who build Twitch chat things
+   IDEA    a Twitch chat client: dark panels, chat lines, emotes inline
+   PICTURE landing: a live chat window rendered by the API beside the request;
+           demo: the emote sheet itself with a per-provider count bar
+   COLOUR  Twitch night ground #0e0e10, panels #18181b, ink #efeff1, Twitch
+           purple #9147ff as the leading field, one hue per provider
+   TYPE    Space Grotesk 700 (display) + Inter (text), system mono for code
+   LAYOUT  purple band with title across the top, picture spanning beneath;
+           sections in two columns at >= 720px, stacked below 600px */
+
+@font-face {
+  font-family: "Inter";
+  src: url("fonts/inter-latin-wght.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("fonts/space-grotesk-latin-wght.woff2") format("woff2");
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  --bg: #0e0e10;
+  --panel: #18181b;
+  --raised: #1f1f23;
+  --line: #2f2f35;
+  --line-strong: #45454d;
+  --ink: #efeff1;
+  --muted: #adadb8;
+  --faint: #8a8a95;
+  --purple: #9147ff;
+  --purple-ink: #bf94ff;
+  --purple-deep: #772ce8;
+  --on-purple: #ffffff;
+  --ok: #57d68d;
+  --warn: #ffca5f;
+  --err: #ff7a85;
+  --p-twitch: #bf94ff;
+  --p-7tv: #4fd3e6;
+  --p-bttv: #ff6b81;
+  --p-ffz: #8fdc6a;
+  --radius: 10px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --gutter: max(5vw, 16px);
+  --maxw: 1240px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-padding-top: 72px;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.55 var(--font);
+  overflow-x: clip;
+  text-rendering: optimizeLegibility;
+}
+
+img {
+  max-width: 100%;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+a {
+  color: var(--purple-ink);
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: 1px;
+}
+a:hover {
+  color: #d9c2ff;
+}
+
+:focus-visible {
+  outline: 2px solid var(--purple-ink);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--display);
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  margin: 0;
+  font-weight: 700;
+}
+h2 {
+  font-size: clamp(26px, 3.2vw, 36px);
+}
+h3 {
+  font-size: 19px;
+  letter-spacing: -0.01em;
+}
+
+p {
+  margin: 0 0 0.9em;
+}
+
+code,
+kbd,
+pre {
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+:not(pre) > code {
+  background: var(--raised);
+  border: 1px solid var(--line);
+  padding: 0.05em 0.35em;
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+}
+
+.skip {
+  position: absolute;
+  left: 8px;
+  top: -60px;
+  z-index: 100;
+  background: var(--ink);
+  color: var(--bg);
+  padding: 8px 14px;
+  border-radius: 6px;
+  font-weight: 600;
+}
+.skip:focus {
+  top: 8px;
+}
+
+.wrap {
+  max-width: var(--maxw);
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ---------- top navigation ---------- */
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 8px 20px;
+  flex-wrap: wrap;
+  padding-block: 14px;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: inherit;
+  text-decoration: none;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 21px;
+  letter-spacing: -0.02em;
+  margin-right: auto;
+}
+.brand svg {
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+.brand:hover {
+  color: inherit;
+}
+.nav-links {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nav-links a {
+  display: inline-block;
+  color: inherit;
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 15px;
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+.nav-links a:hover {
+  background: rgb(255 255 255 / 0.12);
+  color: inherit;
+}
+.nav-links a[aria-current="page"] {
+  background: rgb(255 255 255 / 0.14);
+}
+
+/* ---------- buttons ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font: 600 16px/1.2 var(--font);
+  text-decoration: none;
+  cursor: pointer;
+  background: var(--raised);
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+.btn:hover {
+  background: #2a2a30;
+  color: var(--ink);
+}
+.btn:active {
+  transform: translateY(1px);
+}
+.btn-light {
+  background: #fff;
+  color: #1a0d33;
+  border-color: #fff;
+}
+.btn-light:hover {
+  background: #efe6ff;
+  color: #1a0d33;
+}
+.btn-ghost-light {
+  background: transparent;
+  color: #fff;
+  border-color: rgb(255 255 255 / 0.55);
+}
+.btn-ghost-light:hover {
+  background: rgb(255 255 255 / 0.12);
+  color: #fff;
+}
+.btn-primary {
+  background: var(--purple);
+  border-color: var(--purple);
+  color: #fff;
+}
+.btn-primary:hover {
+  background: var(--purple-deep);
+  color: #fff;
+}
+.btn-sm {
+  min-height: 32px;
+  padding: 5px 10px;
+  font-size: 13px;
+  border-radius: 6px;
+}
+
+/* ---------- code blocks ---------- */
+.code {
+  position: relative;
+  background: #0b0b0d;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.code pre {
+  margin: 0;
+  padding: 16px 18px;
+  overflow-x: auto;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #e3e3ea;
+  tab-size: 2;
+}
+.code pre.wrap-pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.code .copy {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+.code-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px 8px 16px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.code-label + pre {
+  padding-top: 14px;
+}
+.code-label .copy {
+  position: static;
+}
+.tok-k {
+  color: #ff8fb1;
+}
+.tok-s {
+  color: #a5e5a0;
+}
+.tok-n {
+  color: #ffcf7a;
+}
+.tok-c {
+  color: #8a8a95;
+}
+.tok-p {
+  color: #bf94ff;
+}
+
+/* ---------- provider badges ---------- */
+.pbadge {
+  --c: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: 700 11px/1 var(--font);
+  letter-spacing: 0.01em;
+  color: var(--c);
+  white-space: nowrap;
+}
+.pbadge::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--c);
+  flex: none;
+}
+[data-p="twitch"] {
+  --c: var(--p-twitch);
+}
+[data-p="7tv"] {
+  --c: var(--p-7tv);
+}
+[data-p="bttv"] {
+  --c: var(--p-bttv);
+}
+[data-p="ffz"] {
+  --c: var(--p-ffz);
+}
+
+/* ---------- chat (shared by landing and demo) ---------- */
+.chat-line {
+  padding: 5px 0;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+}
+.chat-user {
+  font-weight: 700;
+}
+.emote {
+  display: inline-block;
+  vertical-align: middle;
+  height: 28px;
+  width: auto;
+  margin: -4px 1px 0;
+}
+.emote-fallback {
+  display: inline-block;
+  vertical-align: middle;
+  font: 600 12px/20px var(--mono);
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--raised);
+  border: 1px dashed var(--line-strong);
+  color: var(--muted);
+  margin: -3px 1px 0;
+}
+
+/* ---------- footer ---------- */
+.foot {
+  border-top: 1px solid var(--line);
+  margin-top: clamp(40px, 6vw, 80px);
+  padding-block: 28px 40px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.foot .wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  align-items: baseline;
+}
+.foot a {
+  color: var(--ink);
+}
+.foot .spacer {
+  margin-right: auto;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translate(-50%, 20px);
+  background: var(--ink);
+  color: var(--bg);
+  font-weight: 600;
+  font-size: 14px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s, transform 0.18s;
+  z-index: 50;
+  max-width: calc(100vw - 32px);
+  overflow-wrap: anywhere;
+}
+.toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+@media (max-width: 480px) {
+  .brand {
+    font-size: 19px;
+    gap: 8px;
+  }
+  .brand svg {
+    width: 26px;
+    height: 26px;
+  }
+  .nav {
+    gap: 8px 12px;
+  }
+  .nav-links a {
+    padding: 8px 7px;
+    font-size: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

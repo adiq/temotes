@@ -18,17 +18,16 @@ const fmt = new Intl.NumberFormat('en');
 const ctl = new AbortController();
 const timer = setTimeout(() => ctl.abort(), 10000);
 
-fetch(`${DEFAULT_API_BASE}/v1/global/emotes/all`, { signal: ctl.signal })
+fetch(`${DEFAULT_API_BASE}/v2/global/emotes/all`, { signal: ctl.signal })
   .then((r) => {
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return r.json();
   })
   .then((list) => {
-    const counts = [0, 0, 0, 0];
-    for (const e of list) if (counts[e.provider] !== undefined) counts[e.provider] += 1;
+    const counts = Object.fromEntries((list.providers || []).map((p) => [p.name, p.count]));
     for (const cell of cells) {
-      const n = counts[Number(cell.dataset.count)];
-      cell.textContent = `${fmt.format(n)} emote${n === 1 ? '' : 's'}`;
+      const n = counts[cell.dataset.count];
+      cell.textContent = typeof n === 'number' ? `${fmt.format(n)} emote${n === 1 ? '' : 's'}` : '–';
     }
     note.textContent = `Global set sizes were read live from ${new URL(DEFAULT_API_BASE).host} just now.`;
   })

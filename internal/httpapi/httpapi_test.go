@@ -55,6 +55,47 @@ func TestFallback(t *testing.T) {
 	}
 }
 
+func TestV1Deprecation(t *testing.T) {
+	e := apitest.New(t, apitest.Options{Env: map[string]string{"RATE_LIMIT_ENABLED": "true", "RATE_LIMIT_MAX": "5"}})
+	for _, tc := range []struct {
+		path       string
+		code       int
+		deprecated bool
+	}{
+		{"/v1/global/emotes/7tv", 200, true},
+		{"/V1/Global/Emotes/BTTV/", 200, true},
+		{"/v1/channel/adiq/emotes/7tv/proxy?emote=Bedge", 307, true},
+		{"/v1/nope", 404, true},
+		{"/v1", 404, true},
+		{"/v1/global/emotes/7tv", 429, true}, // rate limited (6th request)
+		{"/v2/global/emotes/7tv", 429, false},
+		{"/v1x", 429, false},
+		{"/livez", 200, false},
+		{"/readyz", 200, false},
+	} {
+		w := e.Get(t, tc.path)
+		h := w.Header()
+		if w.Code != tc.code {
+			t.Fatalf("%s: %d; want %d", tc.path, w.Code, tc.code)
+		}
+		if !tc.deprecated {
+			if h.Get("Deprecation") != "" || h.Get("Link") != "" || h.Get("Sunset") != "" {
+				t.Errorf("%s: deprecation headers on a non-v1 response: %v", tc.path, h)
+			}
+			continue
+		}
+		if got := h.Values("Deprecation"); len(got) != 1 || got[0] != "@1796515200" {
+			t.Errorf("%s: Deprecation %q", tc.path, got)
+		}
+		if got := h.Values("Link"); len(got) != 1 || got[0] != `<https://adiq.github.io/temotes/#migrating-from-v1>; rel="deprecation"; type="text/html"` {
+			t.Errorf("%s: Link %q", tc.path, got)
+		}
+		if h.Get("Sunset") != "" {
+			t.Errorf("%s: Sunset %q", tc.path, h.Get("Sunset"))
+		}
+	}
+}
+
 // benchWriter is a minimal reusable ResponseWriter, so the benchmark
 // measures the handler rather than httptest.ResponseRecorder.
 type benchWriter struct {

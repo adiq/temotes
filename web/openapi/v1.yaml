@@ -1,10 +1,10 @@
 # temotes API v1 — hand-written OpenAPI description.
-# v1 is frozen: this file documents the behaviour of the live service at
-# https://emotes.adamcy.pl and is maintained by hand. Examples were captured
-# from the live API.
+# v1 is deprecated and frozen: this file documents the behaviour of the live
+# service at https://emotes.adamcy.pl and is maintained by hand. Examples
+# were captured from the live API.
 openapi: 3.1.0
 info:
-  title: temotes API
+  title: temotes API v1 (deprecated)
   version: "1.0.0"
   summary: Twitch, 7TV, BetterTTV and FrankerFaceZ emotes from one API.
   description: |
@@ -12,8 +12,12 @@ info:
     emotes plus the 7TV, BetterTTV and FrankerFaceZ extensions — behind one
     small, cache-friendly JSON API.
 
-    **v1 is stable and frozen.** It will keep answering exactly like this.
-    New features land in [v2](?api=v2) (preview).
+    **v1 is deprecated in favour of [v2](?api=v2).** It keeps working with
+    the same paths and payloads but receives no new features; new
+    integrations should use v2. No shutdown date has been decided. Every v1
+    response carries `Deprecation: @1796515200` (RFC 9745, deprecated since
+    2026-12-06) and a `Link` with `rel="deprecation"` to the
+    [migration guide](https://adiq.github.io/temotes/#migrating-from-v1).
 
     ### Providers
 
@@ -75,6 +79,7 @@ paths:
     get:
       tags: [Emotes]
       operationId: getGlobalEmotes
+      deprecated: true
       summary: List global emotes
       description: |
         Emotes that work in every channel, for the requested providers.
@@ -153,6 +158,7 @@ paths:
     get:
       tags: [Emotes]
       operationId: getChannelEmotes
+      deprecated: true
       summary: List channel emotes
       description: |
         Emotes enabled in one channel, for the requested providers: the
@@ -244,6 +250,7 @@ paths:
     get:
       tags: [Images]
       operationId: getChannelEmoteImage
+      deprecated: true
       summary: Redirect to a channel emote image
       description: |
         Looks up `emote` among the channel's emotes for the given providers
@@ -339,6 +346,7 @@ paths:
     get:
       tags: [Channels]
       operationId: getChannelIdentifiers
+      deprecated: true
       summary: Resolve a channel
       description: |
         Resolves a Twitch login or numeric user id to the channel's id,

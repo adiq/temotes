@@ -37,7 +37,7 @@ components:
       additionalProperties: false
       properties:
         animated:
-          description: Whether the emote is animated.
+          description: Whether the emote is animated; omitted when false. A property of the emote, independent of the image selection.
           type: boolean
         code:
           description: The text that triggers the emote in chat (case-sensitive).
@@ -46,7 +46,7 @@ components:
           description: The provider's own emote id.
           type: string
         images:
-          description: Renditions ordered by scale, then format (webp, avif, gif, png), static before animated.
+          description: The selected renditions (by default one format, at most one image per scale), ordered by scale, then format (webp, avif, gif, png), static before animated.
           items:
             $ref: "#/components/schemas/Image"
           type:
@@ -61,14 +61,12 @@ components:
             - ffz
           type: string
         zero_width:
-          description: Whether clients overlay the emote on the previous one.
+          description: Whether clients overlay the emote on the previous one; omitted when false.
           type: boolean
       required:
         - id
         - code
         - provider
-        - animated
-        - zero_width
         - images
       type: object
     EmoteList:
@@ -151,7 +149,7 @@ components:
       additionalProperties: false
       properties:
         animated:
-          description: Whether this rendition is animated.
+          description: Whether this rendition is animated; omitted when false.
           type: boolean
         format:
           description: Image container format.
@@ -193,7 +191,6 @@ components:
       required:
         - scale
         - format
-        - animated
         - url
       type: object
     ProviderInfo:
@@ -256,72 +253,26 @@ info:
   description: |-
     Aggregated Twitch chat emotes from Twitch, 7TV, BetterTTV and FrankerFaceZ.
 
-    Emote lists report a per-provider status; a failing provider never fails a request. Errors are RFC 9457 problem+json documents.
+    Emote lists report a per-provider status; a failing provider never fails a request. Boolean fields are omitted when false. Errors are RFC 9457 problem+json documents.
   title: temotes API
   version: dev
 openapi: 3.1.0
 paths:
-  /v2/channels/{channel}:
-    get:
-      operationId: get-channel
-      parameters:
-        - description: Twitch login or numeric user id.
-          in: path
-          name: channel
-          required: true
-          schema:
-            description: Twitch login or numeric user id.
-            examples:
-              - adiq
-            type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Channel"
-          description: The channel.
-          headers:
-            Cache-Control:
-              description: Caching policy for CDNs and browsers.
-              schema:
-                type: string
-            ETag:
-              description: Strong content hash (weak when the body is compressed).
-              schema:
-                type: string
-        "304":
-          description: Not Modified (If-None-Match matched the ETag).
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Not Found
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Unprocessable Entity
-        "500":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Internal Server Error
-        "503":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Service Unavailable
-      summary: Resolve a channel
-      tags:
-        - Channels
   /v2/channels/{channel}/emotes/{providers}:
     get:
-      description: Emotes active in a channel. Providers, comma- or dot-separated (e.g. `7tv,bttv`), or `all` for every provider in canonical order. Case-insensitive; duplicates are rejected.
+      description: |-
+        Emotes active in a channel. Providers, comma- or dot-separated (e.g. `7tv,bttv`), or `all` for every provider in canonical order. Case-insensitive; duplicates are rejected.
+
+        **Images.** By default each emote lists one format and at most one image per scale:
+
+        - *Animation*: the animated rendition when the emote has one, else the static one (`animated=false`: static only).
+        - *Format*: the provider default, i.e. the format of the emote's first image (in the documented image order: scale, then webp, avif, gif, png, static before animated) with the wanted animation state. Today: 7TV webp; BetterTTV its only format; FrankerFaceZ png, or webp for animated emotes; Twitch png, or gif for animated emotes.
+        - `formats` is an ordered preference: each emote gets the first listed format it has, else its provider default. The chosen format wins over the animation preference: within it the wanted animation state is used when available, else whatever the format has (e.g. `formats=png` on an animated Twitch emote returns the static png).
+        - `formats=all` returns every format and both animation states (still subject to `animated`, `theme` and `scales` when given).
+        - *Theme* (Twitch images only): `dark` by default, or `theme=light` (an emote lacking the wanted theme keeps the one it has); `theme=all` for both.
+        - `scales` keeps only the given scales (default: all).
+
+        `scales` and `animated=false` are hard filters: an emote left without an image is omitted (and not counted). The emote-level `animated` and `zero_width` flags describe the emote and do not depend on these parameters. Boolean fields (`animated`, `zero_width`) are omitted when false.
       operationId: list-channel-emotes
       parameters:
         - description: Twitch login or numeric user id.
@@ -342,48 +293,50 @@ paths:
             examples:
               - 7tv,bttv
             type: string
-        - description: Keep only these image formats (comma-separated).
+        - description: "Ordered format preference, comma-separated, no duplicates (e.g. avif,webp): each emote gets the first listed format it has, or its provider default when it has none of them. all (on its own) returns every format and both animation states instead. Default: the provider default format of each emote."
           explode: false
           in: query
           name: formats
           schema:
-            description: Keep only these image formats (comma-separated).
+            description: "Ordered format preference, comma-separated, no duplicates (e.g. avif,webp): each emote gets the first listed format it has, or its provider default when it has none of them. all (on its own) returns every format and both animation states instead. Default: the provider default format of each emote."
             items:
               enum:
                 - webp
                 - avif
                 - gif
                 - png
+                - all
               type: string
             type:
               - array
               - "null"
-        - description: Keep only Twitch images for this background; other providers are unaffected.
+        - description: "Background of Twitch images (other providers have no theme): dark (default) or light, falling back to the theme an emote has; all returns both."
           explode: false
           in: query
           name: theme
           schema:
-            description: Keep only Twitch images for this background; other providers are unaffected.
+            description: "Background of Twitch images (other providers have no theme): dark (default) or light, falling back to the theme an emote has; all returns both."
             enum:
               - light
               - dark
+              - all
             type: string
-        - description: "true: animated renditions only where an emote has them; false: static renditions only (emotes without one are omitted)."
+        - description: "Unset or true: the animated rendition when the emote has one, else the static one. false: static renditions only (emotes without one are omitted). With formats=all, unset returns both states and true keeps only the animated renditions of emotes that have them."
           explode: false
           in: query
           name: animated
           schema:
-            description: "true: animated renditions only where an emote has them; false: static renditions only (emotes without one are omitted)."
+            description: "Unset or true: the animated rendition when the emote has one, else the static one. false: static renditions only (emotes without one are omitted). With formats=all, unset returns both states and true keeps only the animated renditions of emotes that have them."
             enum:
               - "true"
               - "false"
             type: string
-        - description: Keep only these scales (comma-separated).
+        - description: "Keep only these scales (comma-separated); emotes left without an image are omitted. Default: every scale."
           explode: false
           in: query
           name: scales
           schema:
-            description: Keep only these scales (comma-separated).
+            description: "Keep only these scales (comma-separated); emotes left without an image are omitted. Default: every scale."
             items:
               enum:
                 - 1
@@ -492,25 +445,25 @@ paths:
             maximum: 4
             minimum: 1
             type: integer
-        - description: "Format to return. Default: the first available of webp, avif, gif, png."
+        - description: "Format to return (404 when the emote does not have it). Default: the provider default, i.e. the format of the emote's first rendition with the wanted animation state."
           explode: false
           in: query
           name: format
           schema:
-            description: "Format to return. Default: the first available of webp, avif, gif, png."
+            description: "Format to return (404 when the emote does not have it). Default: the provider default, i.e. the format of the emote's first rendition with the wanted animation state."
             enum:
               - webp
               - avif
               - gif
               - png
             type: string
-        - description: Preferred background for Twitch images.
+        - description: Preferred background for Twitch images (an emote lacking it keeps the theme it has).
           explode: false
           in: query
           name: theme
           schema:
             default: dark
-            description: Preferred background for Twitch images.
+            description: Preferred background for Twitch images (an emote lacking it keeps the theme it has).
             enum:
               - light
               - dark
@@ -567,9 +520,89 @@ paths:
       summary: Redirect to a channel emote image
       tags:
         - Emotes
+  /v2/channels/{platform}/{channel}:
+    get:
+      description: Looks a channel up on a streaming platform by login or numeric id. Only `twitch` is supported; an unknown platform is a 404.
+      operationId: get-channel
+      parameters:
+        - description: Streaming platform.
+          in: path
+          name: platform
+          required: true
+          schema:
+            description: Streaming platform.
+            enum:
+              - twitch
+            type: string
+        - description: Login or numeric user id on the platform.
+          in: path
+          name: channel
+          required: true
+          schema:
+            description: Login or numeric user id on the platform.
+            examples:
+              - adiq
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Channel"
+          description: The channel.
+          headers:
+            Cache-Control:
+              description: Caching policy for CDNs and browsers.
+              schema:
+                type: string
+            ETag:
+              description: Strong content hash (weak when the body is compressed).
+              schema:
+                type: string
+        "304":
+          description: Not Modified (If-None-Match matched the ETag).
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      summary: Resolve a channel
+      tags:
+        - Channels
   /v2/global/emotes/{providers}:
     get:
-      description: Global emotes of the given providers. Providers, comma- or dot-separated (e.g. `7tv,bttv`), or `all` for every provider in canonical order. Case-insensitive; duplicates are rejected.
+      description: |-
+        Global emotes of the given providers. Providers, comma- or dot-separated (e.g. `7tv,bttv`), or `all` for every provider in canonical order. Case-insensitive; duplicates are rejected.
+
+        **Images.** By default each emote lists one format and at most one image per scale:
+
+        - *Animation*: the animated rendition when the emote has one, else the static one (`animated=false`: static only).
+        - *Format*: the provider default, i.e. the format of the emote's first image (in the documented image order: scale, then webp, avif, gif, png, static before animated) with the wanted animation state. Today: 7TV webp; BetterTTV its only format; FrankerFaceZ png, or webp for animated emotes; Twitch png, or gif for animated emotes.
+        - `formats` is an ordered preference: each emote gets the first listed format it has, else its provider default. The chosen format wins over the animation preference: within it the wanted animation state is used when available, else whatever the format has (e.g. `formats=png` on an animated Twitch emote returns the static png).
+        - `formats=all` returns every format and both animation states (still subject to `animated`, `theme` and `scales` when given).
+        - *Theme* (Twitch images only): `dark` by default, or `theme=light` (an emote lacking the wanted theme keeps the one it has); `theme=all` for both.
+        - `scales` keeps only the given scales (default: all).
+
+        `scales` and `animated=false` are hard filters: an emote left without an image is omitted (and not counted). The emote-level `animated` and `zero_width` flags describe the emote and do not depend on these parameters. Boolean fields (`animated`, `zero_width`) are omitted when false.
       operationId: list-global-emotes
       parameters:
         - description: Providers, comma- or dot-separated, or all.
@@ -581,48 +614,50 @@ paths:
             examples:
               - all
             type: string
-        - description: Keep only these image formats (comma-separated).
+        - description: "Ordered format preference, comma-separated, no duplicates (e.g. avif,webp): each emote gets the first listed format it has, or its provider default when it has none of them. all (on its own) returns every format and both animation states instead. Default: the provider default format of each emote."
           explode: false
           in: query
           name: formats
           schema:
-            description: Keep only these image formats (comma-separated).
+            description: "Ordered format preference, comma-separated, no duplicates (e.g. avif,webp): each emote gets the first listed format it has, or its provider default when it has none of them. all (on its own) returns every format and both animation states instead. Default: the provider default format of each emote."
             items:
               enum:
                 - webp
                 - avif
                 - gif
                 - png
+                - all
               type: string
             type:
               - array
               - "null"
-        - description: Keep only Twitch images for this background; other providers are unaffected.
+        - description: "Background of Twitch images (other providers have no theme): dark (default) or light, falling back to the theme an emote has; all returns both."
           explode: false
           in: query
           name: theme
           schema:
-            description: Keep only Twitch images for this background; other providers are unaffected.
+            description: "Background of Twitch images (other providers have no theme): dark (default) or light, falling back to the theme an emote has; all returns both."
             enum:
               - light
               - dark
+              - all
             type: string
-        - description: "true: animated renditions only where an emote has them; false: static renditions only (emotes without one are omitted)."
+        - description: "Unset or true: the animated rendition when the emote has one, else the static one. false: static renditions only (emotes without one are omitted). With formats=all, unset returns both states and true keeps only the animated renditions of emotes that have them."
           explode: false
           in: query
           name: animated
           schema:
-            description: "true: animated renditions only where an emote has them; false: static renditions only (emotes without one are omitted)."
+            description: "Unset or true: the animated rendition when the emote has one, else the static one. false: static renditions only (emotes without one are omitted). With formats=all, unset returns both states and true keeps only the animated renditions of emotes that have them."
             enum:
               - "true"
               - "false"
             type: string
-        - description: Keep only these scales (comma-separated).
+        - description: "Keep only these scales (comma-separated); emotes left without an image are omitted. Default: every scale."
           explode: false
           in: query
           name: scales
           schema:
-            description: Keep only these scales (comma-separated).
+            description: "Keep only these scales (comma-separated); emotes left without an image are omitted. Default: every scale."
             items:
               enum:
                 - 1
@@ -710,25 +745,25 @@ paths:
             maximum: 4
             minimum: 1
             type: integer
-        - description: "Format to return. Default: the first available of webp, avif, gif, png."
+        - description: "Format to return (404 when the emote does not have it). Default: the provider default, i.e. the format of the emote's first rendition with the wanted animation state."
           explode: false
           in: query
           name: format
           schema:
-            description: "Format to return. Default: the first available of webp, avif, gif, png."
+            description: "Format to return (404 when the emote does not have it). Default: the provider default, i.e. the format of the emote's first rendition with the wanted animation state."
             enum:
               - webp
               - avif
               - gif
               - png
             type: string
-        - description: Preferred background for Twitch images.
+        - description: Preferred background for Twitch images (an emote lacking it keeps the theme it has).
           explode: false
           in: query
           name: theme
           schema:
             default: dark
-            description: Preferred background for Twitch images.
+            description: Preferred background for Twitch images (an emote lacking it keeps the theme it has).
             enum:
               - light
               - dark

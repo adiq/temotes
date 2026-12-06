@@ -122,9 +122,40 @@ func New(o Options) (http.Handler, error) {
 		httpx.AccessLog(log),
 		httpx.Metrics(o.Metrics),
 		httpx.CORS(),
+		deprecateV1,
 		limit,
 		o.Compressor.Middleware,
 	)(mux), nil
+}
+
+// V1 deprecation signalling (RFC 9745): every /v1 response carries
+// Deprecation (the date v1 was deprecated) and a Link to the migration
+// guide. There is no Sunset: no shutdown date has been decided.
+const (
+	// V1DeprecationDate is 2026-12-06T00:00:00Z.
+	V1DeprecationDate = "@1796515200"
+	V1DeprecationLink = `<https://adiq.github.io/temotes/#migrating-from-v1>; rel="deprecation"; type="text/html"`
+)
+
+// Shared, never-modified header values (len == cap, so an Add by a later
+// handler copies instead of writing into them).
+var (
+	v1Deprecation = []string{V1DeprecationDate}
+	v1Link        = []string{V1DeprecationLink}
+)
+
+// deprecateV1 adds the deprecation headers to every response under /v1
+// (matched case-insensitively, like the v1 routes), errors and rate-limited
+// answers included.
+func deprecateV1(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if p := r.URL.Path; len(p) >= 3 && strings.EqualFold(p[:3], "/v1") && (len(p) == 3 || p[3] == '/') {
+			h := w.Header()
+			h["Deprecation"] = v1Deprecation
+			h["Link"] = v1Link
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // skipRateLimit exempts the health endpoints.

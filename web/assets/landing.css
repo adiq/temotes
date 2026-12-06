@@ -301,8 +301,43 @@
 .tag-ok {
   color: var(--ok);
 }
-.tag-preview {
+.tag-deprecated {
   color: var(--warn);
+}
+
+.migrate {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.migrate table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.migrate th,
+.migrate td {
+  text-align: left;
+  vertical-align: top;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.migrate th {
+  color: var(--faint);
+  font-weight: 600;
+}
+.migrate td {
+  color: var(--muted);
+}
+.migrate tr:last-child td {
+  border-bottom: 0;
+}
+.migrate code {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--ink);
 }
 
 .split {

@@ -619,6 +619,18 @@ func TestImage(t *testing.T) {
 	if got := loc(tbase+"?theme=light&scale=1", 307); !strings.Contains(got, "/light/1.0") {
 		t.Fatalf("twitch light: %s", got)
 	}
+	// Animated Twitch emote: gif (the provider default for animated
+	// renditions) by default; the static png on request or with format=png.
+	sip := "/v2/global/emotes/twitch/SipTime/image"
+	if got := loc(sip, 307); !strings.Contains(got, "/animated/dark/3.0") {
+		t.Fatalf("animated twitch default: %s", got)
+	}
+	for _, q := range []string{"?animated=false", "?format=png"} {
+		if got := loc(sip+q, 307); !strings.Contains(got, "/static/dark/3.0") {
+			t.Fatalf("animated twitch %s: %s", q, got)
+		}
+	}
+	problem(t, e, sip+"?format=gif&animated=false", 404)
 }
 
 func TestStatusMapping(t *testing.T) {

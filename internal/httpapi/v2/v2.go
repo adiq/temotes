@@ -204,8 +204,9 @@ const selectionDoc = "\n\n" +
 	"The chosen format wins over the animation preference: within it the wanted animation state is used when available, else whatever the format has " +
 	"(e.g. `formats=png` on an animated Twitch emote returns the static png).\n" +
 	"- `formats=all` returns every format and both animation states (still subject to `animated`, `theme` and `scales` when given).\n" +
-	"- *Theme* (Twitch images only): `dark` by default; `theme=light`, or `theme=all` for both.\n" +
+	"- *Theme* (Twitch images only): `dark` by default, or `theme=light` (an emote lacking the wanted theme keeps the one it has); `theme=all` for both.\n" +
 	"- `scales` keeps only the given scales (default: all).\n\n" +
+	"`scales` and `animated=false` are hard filters: an emote left without an image is omitted (and not counted). " +
 	"The emote-level `animated` and `zero_width` flags describe the emote and do not depend on these parameters. " +
 	"Boolean fields (`animated`, `zero_width`) are omitted when false."
 

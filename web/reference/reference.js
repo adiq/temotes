@@ -2,7 +2,7 @@
 // module) so it runs right after the pinned Scalar bundle.
 (function () {
   var params = new URLSearchParams(location.search);
-  var current = params.get('api') === 'v2' ? 'v2' : 'v1';
+  var current = params.get('api') === 'v1' ? 'v1' : 'v2';
   var spec = function (v) {
     return new URL('../openapi/' + v + '.yaml', location.href).href;
   };
@@ -22,8 +22,8 @@
   document.getElementById('ref-fallback').hidden = true;
   window.Scalar.createApiReference('#app', {
     sources: [
-      { title: 'temotes v1 (stable)', slug: 'v1', url: spec('v1'), default: current === 'v1' },
-      { title: 'temotes v2 (preview)', slug: 'v2', url: spec('v2'), default: current === 'v2' },
+      { title: 'temotes v2', slug: 'v2', url: spec('v2'), default: current === 'v2' },
+      { title: 'temotes v1 (deprecated)', slug: 'v1', url: spec('v1'), default: current === 'v1' },
     ],
     theme: 'default',
     layout: 'modern',

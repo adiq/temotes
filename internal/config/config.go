@@ -11,11 +11,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"net"
 	"net/netip"
 	"net/textproto"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -283,8 +285,8 @@ func (c Config) Redacted() map[string]any {
 func (c Config) LogValue() slog.Value {
 	m := c.Redacted()
 	attrs := make([]slog.Attr, 0, len(m))
-	for k, v := range m {
-		attrs = append(attrs, slog.Any(k, v))
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		attrs = append(attrs, slog.Any(k, m[k]))
 	}
 	return slog.GroupValue(attrs...)
 }

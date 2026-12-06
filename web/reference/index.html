@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>API reference – temotes</title>
+  <meta name="description" content="temotes HTTP API reference: every route, parameter and response for v1 (stable) and v2 (preview).">
+  <meta name="theme-color" content="#0e0e10">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/site.css">
+  <link rel="stylesheet" href="reference.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="refbar">
+  <a class="brand" href="../" aria-label="temotes home">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#9147ff" d="M6 3h20a4 4 0 0 1 4 4v13a4 4 0 0 1-4 4H14l-6 5v-5H6a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4z"/><circle cx="11.5" cy="11" r="2.2" fill="#fff"/><circle cx="20.5" cy="11" r="2.2" fill="#fff"/><path d="M10 15.5c3.2 3.6 8.8 3.6 12 0" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+    temotes
+  </a>
+  <nav aria-label="API versions" class="refbar-versions">
+    <a href="?api=v1" data-api="v1">v1</a>
+    <a href="?api=v2" data-api="v2">v2 preview</a>
+  </nav>
+  <nav aria-label="Site" class="refbar-links">
+    <a href="../demo/">Demo</a>
+    <a href="../openapi/v1.yaml" id="raw-link">YAML</a>
+    <a href="https://github.com/adiq/temotes">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+  <div class="ref-fallback" id="ref-fallback">
+    <p id="ref-loading">Loading the API reference…</p>
+    <p>The reference is rendered from OpenAPI files you can also read directly:</p>
+    <ul>
+      <li><a href="../openapi/v1.yaml">openapi/v1.yaml</a>: v1, stable</li>
+      <li><a href="../openapi/v2.yaml">openapi/v2.yaml</a>: v2, preview</li>
+    </ul>
+    <noscript><p>The interactive reference needs JavaScript; the YAML files above contain everything it shows.</p></noscript>
+  </div>
+  <div id="app"></div>
+</main>
+
+<!-- Scalar API Reference, pinned. Update the version and the integrity hash together (see web/README.md). -->
+<script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.82.1/dist/browser/standalone.js"
+        integrity="sha384-3llXraiLKrfG/eL4517CCzYH4wdaQ+bXhZeTcZKnEyJUu2vwIdsFBOVMa3m5lD4h"
+        crossorigin="anonymous"></script>
+<script src="reference.js"></script>
+</body>
+</html>

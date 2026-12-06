@@ -1,0 +1,108 @@
+# golangci-lint v2 configuration. Run with `make lint`.
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    # The standard set.
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    # Extra, low-noise checks.
+    - bodyclose
+    - errorlint
+    - gosec
+    - misspell
+    - nolintlint
+    - revive
+    - unconvert
+  settings:
+    errcheck:
+      exclude-functions:
+        # Best-effort writes to a client that may have gone away.
+        - (net/http.ResponseWriter).Write
+        - (io.Writer).Write
+        - io.Copy
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment # readability over a few bytes of padding
+        - shadow # `err` shadowing is idiomatic
+    gosec:
+      excludes:
+        - G104 # unchecked errors: covered by errcheck with the exclusions above
+        - G115 # integer conversions: values are range-checked where they come from config
+        - G404 # math/rand for jitter and retry backoff is fine; nothing here is a secret
+        - G304 # file paths come from the operator (FOO_FILE, -o), reading them is the point
+        - G306 # the generated OpenAPI document is public; 0644 is intended
+        - G705 # "XSS via taint analysis": every response is JSON or a redirect, never HTML
+    # misspell: no locale, so both British and American spellings are accepted.
+    staticcheck:
+      # Defaults, minus the QF* "quick fix" style suggestions.
+      checks:
+        - all
+        - -ST1000
+        - -ST1003
+        - -ST1016
+        - -ST1020
+        - -ST1021
+        - -ST1022
+        - -QF*
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    revive:
+      # A minimal rule set; revive's defaults are too opinionated for this code base.
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: range
+        - name: receiver-naming
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: time-naming
+        - name: unexported-return
+        - name: unreachable-code
+        - name: var-declaration
+  exclusions:
+    generated: lax
+    presets:
+      - std-error-handling
+    rules:
+      # Tests may use weak randomness, fixed file paths, ad-hoc servers and
+      # unchecked type assertions.
+      - path: (_test\.go|internal/httpapi/apitest/|internal/store/storetest/)
+        linters:
+          - gosec
+          - bodyclose
+          - errcheck
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/adiq/temotes
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

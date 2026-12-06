@@ -1,1 +1,4 @@
 .idea
+.env
+/temotes
+dist/

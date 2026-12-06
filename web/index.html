@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>temotes – Twitch emote API</title>
+  <meta name="description" content="One HTTP API for every emote in a Twitch chat: Twitch, 7TV, BetterTTV and FrankerFaceZ. Free public instance, CORS enabled, no key.">
+  <meta name="theme-color" content="#9147ff">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/space-grotesk-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/site.css">
+  <link rel="stylesheet" href="assets/landing.css">
+  <meta property="og:title" content="temotes – Twitch emote API">
+  <meta property="og:description" content="Twitch, 7TV, BetterTTV and FrankerFaceZ emotes from one API.">
+  <meta property="og:type" content="website">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="hero">
+  <div class="wrap">
+    <nav class="nav" aria-label="Main">
+      <a class="brand" href="./">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#fff" d="M6 3h20a4 4 0 0 1 4 4v13a4 4 0 0 1-4 4H14l-6 5v-5H6a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4z"/><circle cx="11.5" cy="11" r="2.2" fill="#9147ff"/><circle cx="20.5" cy="11" r="2.2" fill="#9147ff"/><path d="M10 15.5c3.2 3.6 8.8 3.6 12 0" fill="none" stroke="#9147ff" stroke-width="2.4" stroke-linecap="round"/></svg>
+        temotes
+      </a>
+      <ul class="nav-links">
+        <li><a href="demo/">Demo</a></li>
+        <li><a href="reference/">API reference</a></li>
+        <li><a href="https://github.com/adiq/temotes">GitHub</a></li>
+      </ul>
+    </nav>
+
+    <div class="hero-copy">
+      <h1>Every emote in a Twitch chat, from one&nbsp;API</h1>
+      <div class="hero-side">
+        <p class="lede">temotes gathers a channel's Twitch, 7TV, BetterTTV and FrankerFaceZ emotes into one JSON list. The public instance is free, sends CORS headers and needs no key.</p>
+        <p class="cta">
+          <a class="btn btn-light" href="demo/">Try the live demo</a>
+          <a class="btn btn-ghost-light" href="reference/">API reference</a>
+        </p>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <section class="showcase wrap" aria-labelledby="showcase-title">
+    <h2 id="showcase-title" class="visually-hidden">What it looks like</h2>
+    <div class="console">
+      <div class="chatwin" aria-label="Example chat in #adiq rendered with temotes">
+        <div class="chatwin-head">
+          <span>Chat in <strong>#adiq</strong></span>
+          <span class="live">7TV emotes via temotes</span>
+        </div>
+        <div class="chatwin-body" id="hero-chat">
+          <p class="chat-line"><span class="chat-user" style="color:#bf94ff">adiq</span>: deploying on a friday <img class="emote" alt="Aware" width="28" height="28" loading="lazy" decoding="async" src="https://emotes.adamcy.pl/v1/channel/adiq/emotes/7tv/proxy?emote=Aware&amp;size=2x"></p>
+          <p class="chat-line"><span class="chat-user" style="color:#4fd3e6">kasia_mod</span>: <img class="emote" alt="HUH" width="28" height="28" loading="lazy" decoding="async" src="https://emotes.adamcy.pl/v1/channel/adiq/emotes/7tv/proxy?emote=HUH&amp;size=2x"></p>
+          <p class="chat-line"><span class="chat-user" style="color:#ff6b81">lurker_42</span>: works on my machine <img class="emote" alt="xdd" width="28" height="28" loading="lazy" decoding="async" src="https://emotes.adamcy.pl/v1/channel/adiq/emotes/7tv/proxy?emote=xdd&amp;size=2x"></p>
+          <p class="chat-line"><span class="chat-user" style="color:#8fdc6a">night_owl</span>: green CI at 3am <img class="emote" alt="VIBE" width="28" height="28" loading="lazy" decoding="async" src="https://emotes.adamcy.pl/v1/channel/adiq/emotes/7tv/proxy?emote=VIBE&amp;size=2x"></p>
+          <p class="chat-line"><span class="chat-user" style="color:#ffca5f">pixelpusher</span>: who wrote this regex <img class="emote" alt="Nerd" width="28" height="28" loading="lazy" decoding="async" src="https://emotes.adamcy.pl/v1/channel/adiq/emotes/7tv/proxy?emote=Nerd&amp;size=2x"></p>
+          <p class="chat-line"><span class="chat-user" style="color:#4fd3e6">kasia_mod</span>: <img class="emote" alt="Binoculous" width="28" height="28" loading="lazy" decoding="async" src="https://emotes.adamcy.pl/v1/channel/adiq/emotes/7tv/proxy?emote=Binoculous&amp;size=2x"> checking the logs</p>
+          <p class="chat-line"><span class="chat-user" style="color:#ff9e5e">mod_bot</span>: deploy finished in 41s <img class="emote" alt="ok" width="28" height="28" loading="lazy" decoding="async" src="https://emotes.adamcy.pl/v1/channel/adiq/emotes/7tv/proxy?emote=ok&amp;size=2x"></p>
+          <p class="chat-line"><span class="chat-user" style="color:#bf94ff">adiq</span>: ok, shipping it. goodnight <img class="emote" alt="Bedge" width="28" height="28" loading="lazy" decoding="async" src="https://emotes.adamcy.pl/v1/channel/adiq/emotes/7tv/proxy?emote=Bedge&amp;size=2x"></p>
+        </div>
+        <a class="chatwin-input" href="demo/?channel=adiq&amp;providers=7tv">Send a message with these emotes in the demo <span aria-hidden="true">→</span></a>
+      </div>
+      <div class="console-code">
+        <p class="console-note">Each emote above is a plain image tag. The API redirects to the right CDN file:</p>
+        <div class="code">
+          <div class="code-label">HTML<button class="btn btn-sm copy" type="button" data-copy="hero-img">Copy</button></div>
+<pre id="hero-img" class="wrap-pre"><span class="tok-p">&lt;img</span> <span class="tok-k">src</span>=<span class="tok-s">"https://emotes.adamcy.pl/v1/channel/adiq/emotes/7tv/proxy?emote=Bedge&amp;size=2x"</span>
+     <span class="tok-k">alt</span>=<span class="tok-s">"Bedge"</span> <span class="tok-k">height</span>=<span class="tok-s">"28"</span><span class="tok-p">&gt;</span></pre>
+        </div>
+        <p class="console-note">Or ask for the whole set at once:</p>
+        <div class="code">
+          <div class="code-label">GET /v1/channel/adiq/emotes/7tv<span class="status-ok">200 OK</span></div>
+<pre>[
+  { <span class="tok-k">"provider"</span>: <span class="tok-n">1</span>, <span class="tok-k">"code"</span>: <span class="tok-s">"Bedge"</span>, <span class="tok-k">"urls"</span>: [
+      { <span class="tok-k">"size"</span>: <span class="tok-s">"1x"</span>, <span class="tok-k">"url"</span>: <span class="tok-s">"https://cdn.7tv.app/emote/01F6MXJD8R000F76KNAAV5HDGD/1x.webp"</span> },
+      <span class="tok-c">… 2x, 3x, 4x</span> ] },
+  <span class="tok-c">… 13 more</span>
+]</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band wrap" id="providers" aria-labelledby="providers-title">
+    <div class="band-head">
+      <h2 id="providers-title">Four sources, one shape</h2>
+      <p>Every emote comes back as a code, its provider and a URL per size, whichever service it came from. Ask for one provider, several, or <code>all</code>.</p>
+    </div>
+    <ul class="providers" id="provider-list">
+      <li data-p="twitch">
+        <h3>Twitch</h3>
+        <p>Global emotes and a channel's subscriber, follower and bits emotes.</p>
+        <dl><div><dt>Path name</dt><dd><code>twitch</code></dd></div><div><dt>Sizes</dt><dd>1x 2x 4x</dd></div><div><dt>Global set</dt><dd data-count="0">…</dd></div></dl>
+      </li>
+      <li data-p="7tv">
+        <h3>7TV</h3>
+        <p>The channel's active 7TV emote set, under the names the channel gave them.</p>
+        <dl><div><dt>Path name</dt><dd><code>7tv</code></dd></div><div><dt>Sizes</dt><dd>1x 2x 3x 4x</dd></div><div><dt>Global set</dt><dd data-count="1">…</dd></div></dl>
+      </li>
+      <li data-p="bttv">
+        <h3>BetterTTV</h3>
+        <p>Channel and shared emotes from BetterTTV, including animated GIFs.</p>
+        <dl><div><dt>Path name</dt><dd><code>bttv</code></dd></div><div><dt>Sizes</dt><dd>1x 2x 3x</dd></div><div><dt>Global set</dt><dd data-count="2">…</dd></div></dl>
+      </li>
+      <li data-p="ffz">
+        <h3>FrankerFaceZ</h3>
+        <p>The channel's FrankerFaceZ room emotes, some only at 1x.</p>
+        <dl><div><dt>Path name</dt><dd><code>ffz</code></dd></div><div><dt>Sizes</dt><dd>1x 2x 4x</dd></div><div><dt>Global set</dt><dd data-count="3">…</dd></div></dl>
+      </li>
+    </ul>
+    <p class="fine" id="count-note">Global set sizes are read live from the public instance when this page loads.</p>
+  </section>
+
+  <section class="band wrap" id="quick-start" aria-labelledby="qs-title">
+    <div class="band-head">
+      <h2 id="qs-title">Quick start</h2>
+      <p>No sign-up and no SDK. The public instance allows about 60 requests a minute per IP, so fetch a channel's list once and cache it.</p>
+    </div>
+    <div class="steps">
+      <div class="step">
+        <h3>From a terminal</h3>
+        <p>All emotes for a channel, by login or numeric id. Swap <code>all</code> for <code>7tv.bttv</code> to pick providers.</p>
+      </div>
+      <div class="code">
+        <div class="code-label">Shell<button class="btn btn-sm copy" type="button" data-copy="qs-curl">Copy</button></div>
+<pre id="qs-curl">curl -s https://emotes.adamcy.pl/v1/channel/xqc/emotes/all</pre>
+      </div>
+
+      <div class="step">
+        <h3>From JavaScript</h3>
+        <p>Build a lookup from code to image URL. Channel emotes go last so they win over global ones with the same name.</p>
+      </div>
+      <div class="code">
+        <div class="code-label">JavaScript<button class="btn btn-sm copy" type="button" data-copy="qs-js">Copy</button></div>
+<pre id="qs-js"><span class="tok-k">const</span> api = <span class="tok-s">'https://emotes.adamcy.pl/v1'</span>;
+<span class="tok-k">const</span> lists = <span class="tok-k">await</span> Promise.all([
+  fetch(<span class="tok-s">`${api}/global/emotes/all`</span>).then((r) =&gt; r.json()),
+  fetch(<span class="tok-s">`${api}/channel/xqc/emotes/all`</span>).then((r) =&gt; r.json()),
+]);
+<span class="tok-k">const</span> emotes = <span class="tok-k">new</span> Map(
+  lists.flat().map((e) =&gt; [e.code, e.urls.at(<span class="tok-n">-1</span>).url]),
+);
+emotes.get(<span class="tok-s">'xqcL'</span>); <span class="tok-c">// "https://static-cdn.jtvnw.net/emoticons/v2/1035663/…"</span></pre>
+      </div>
+
+      <div class="step">
+        <h3>Straight into HTML</h3>
+        <p>The <code>proxy</code> route answers with a redirect to the image, so it works as an image source with no code at all. Leave out <code>size</code> to get the largest.</p>
+      </div>
+      <div class="code">
+        <div class="code-label">HTML<button class="btn btn-sm copy" type="button" data-copy="qs-img">Copy</button></div>
+<pre id="qs-img" class="wrap-pre"><span class="tok-p">&lt;img</span> <span class="tok-k">src</span>=<span class="tok-s">"https://emotes.adamcy.pl/v1/channel/xqc/emotes/twitch/proxy?emote=xqcL&amp;size=2x"</span>
+     <span class="tok-k">alt</span>=<span class="tok-s">"xqcL"</span> <span class="tok-k">height</span>=<span class="tok-s">"28"</span><span class="tok-p">&gt;</span></pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="band wrap" id="versions" aria-labelledby="versions-title">
+    <div class="band-head">
+      <h2 id="versions-title">Two versions</h2>
+      <p>v1 is what the public instance serves today and will not change. v2 is in preview: richer data, same idea.</p>
+    </div>
+    <div class="versions">
+      <article class="version">
+        <header><h3>v1</h3><span class="tag tag-ok">Stable</span></header>
+        <ul class="routes">
+          <li><code>GET /v1/global/emotes/{services}</code></li>
+          <li><code>GET /v1/channel/{channel}/emotes/{services}</code></li>
+          <li><code>GET /v1/channel/{channel}/emotes/{services}/proxy</code></li>
+          <li><code>GET /v1/channel/{channel}/id</code></li>
+        </ul>
+        <p><a href="reference/?api=v1">v1 reference</a> <span aria-hidden="true">·</span> <a href="openapi/v1.yaml">openapi/v1.yaml</a></p>
+      </article>
+      <article class="version">
+        <header><h3>v2</h3><span class="tag tag-preview">Preview, not deployed yet</span></header>
+        <ul class="plain">
+          <li>Per-provider status, so one failing provider never fails the request</li>
+          <li>Image format, pixel size, animation, Twitch light/dark themes and zero-width flags</li>
+          <li>Image redirects for global emotes too, and RFC 9457 error bodies</li>
+        </ul>
+        <p><a href="reference/?api=v2">v2 reference</a> <span aria-hidden="true">·</span> <a href="openapi/v2.yaml">openapi/v2.yaml</a></p>
+      </article>
+    </div>
+  </section>
+
+  <section class="band wrap split" aria-label="Migration and self-hosting">
+    <div id="migrating">
+      <h2>Coming from the Stoplight docs?</h2>
+      <p>The documentation used to live on Stoplight. The API itself has not changed: same base URL, same v1 routes, same responses, so existing integrations keep working.</p>
+      <p>The reference now lives <a href="reference/">here</a> and is built from <a href="openapi/v1.yaml">an OpenAPI 3.1 file</a> you can import into Postman, Insomnia or a client generator. Update bookmarks to <code>adiq.github.io/temotes</code>.</p>
+    </div>
+    <div id="self-host">
+      <h2>Run your own</h2>
+      <p>temotes is a single Go binary with Redis as an optional cache. It needs a Twitch application's client ID and secret; the other providers need no credentials.</p>
+      <p>The <a href="https://github.com/adiq/temotes#readme">README</a> covers configuration, the Docker image and health checks. Point the demo at your instance from its settings panel.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <span class="spacer">temotes is open source under the <a href="https://github.com/adiq/temotes/blob/main/LICENSE">AGPL-3.0</a> licence.</span>
+    <a href="https://github.com/adiq/temotes">GitHub</a>
+    <a href="https://github.com/adiq/temotes/issues">Report an issue</a>
+    <span>Not affiliated with Twitch, 7TV, BetterTTV or FrankerFaceZ.</span>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="assets/landing.js"></script>
+</body>
+</html>

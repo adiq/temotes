@@ -1,32 +1,126 @@
 name: Publish Docker image
 
+# Publishes a multi-arch image for every version tag / GitHub release to
+#   ghcr.io/<owner>/<repo>           (e.g. ghcr.io/adiq/temotes)          - preferred name
+#   ghcr.io/<owner>/<repo>/temotes   (e.g. ghcr.io/adiq/temotes/temotes)  - name used by 1.x, kept for existing users
+#
+# Tags for v2.3.4: v2.3.4, 2.3.4, 2.3, 2, sha-<short>, and latest.
+# Pre-releases (v2.3.4-rc.1, or a release marked as pre-release) only get
+# v2.3.4-rc.1, 2.3.4-rc.1 and sha-<short>, never latest.
+
 on:
   release:
     types: [published]
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Publishing a release for a new tag fires both `push` and `release`; run them
+# one after the other (the second is a cache hit that re-pushes identical tags).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  build-and-push:
+  publish:
+    name: Build and push
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
-
+      id-token: write # keyless signing of attestations
+      attestations: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
+      - name: Image names
+        id: names
+        run: |
+          repo="${GITHUB_REPOSITORY,,}"
+          {
+            echo "image=ghcr.io/${repo}"
+            echo "legacy=ghcr.io/${repo}/temotes"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: |
+            ${{ steps.names.outputs.image }}
+            ${{ steps.names.outputs.legacy }}
+          flavor: |
+            latest=${{ (github.event_name == 'release' && github.event.release.prerelease) && 'false' || 'auto' }}
+          tags: |
+            type=semver,pattern={{raw}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=sha
+          labels: |
+            org.opencontainers.image.title=temotes
+            org.opencontainers.image.licenses=AGPL-3.0-or-later
+            org.opencontainers.image.documentation=https://adiq.github.io/temotes/
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push Docker image
-        uses: docker/build-push-action@v6
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v7
         with:
           context: .
+          platforms: linux/amd64,linux/arm64
           push: true
-          tags: |
-            ghcr.io/${{ github.repository }}/temotes:latest
-            ghcr.io/${{ github.repository }}/temotes:${{ github.event.release.tag_name }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            REVISION=${{ github.sha }}
+          cache-from: type=gha,scope=publish
+          cache-to: type=gha,mode=max,scope=publish
+          provenance: mode=max
+          sbom: true
+
+      - name: Generate SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          image: ${{ steps.names.outputs.image }}@${{ steps.build.outputs.digest }}
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Attest build provenance (${{ steps.names.outputs.image }})
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ steps.names.outputs.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - name: Attest build provenance (${{ steps.names.outputs.legacy }})
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ steps.names.outputs.legacy }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - name: Attest SBOM
+        uses: actions/attest-sbom@v4
+        with:
+          subject-name: ${{ steps.names.outputs.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          sbom-path: sbom.spdx.json
+          push-to-registry: true

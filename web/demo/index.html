@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Emote explorer – temotes</title>
+  <meta name="description" content="Look up any Twitch channel's Twitch, 7TV, BetterTTV and FrankerFaceZ emotes through the temotes API and try them in a chat preview.">
+  <meta name="theme-color" content="#0e0e10">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="../assets/fonts/inter-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../assets/site.css">
+  <link rel="stylesheet" href="demo.css">
+  <link rel="preconnect" href="https://emotes.adamcy.pl" crossorigin>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <div class="wrap">
+    <nav class="nav" aria-label="Main">
+      <a class="brand" href="../">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#9147ff" d="M6 3h20a4 4 0 0 1 4 4v13a4 4 0 0 1-4 4H14l-6 5v-5H6a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4z"/><circle cx="11.5" cy="11" r="2.2" fill="#fff"/><circle cx="20.5" cy="11" r="2.2" fill="#fff"/><path d="M10 15.5c3.2 3.6 8.8 3.6 12 0" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+        temotes
+      </a>
+      <ul class="nav-links">
+        <li><a href="./" aria-current="page">Demo</a></li>
+        <li><a href="../reference/">API reference</a></li>
+        <li><a href="https://github.com/adiq/temotes">GitHub</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="wrap">
+  <div class="demo-head">
+    <h1>Emote explorer</h1>
+    <p>Every emote a Twitch channel's chat can show, fetched live from the temotes API.</p>
+  </div>
+
+  <form class="controls" id="controls" autocomplete="off">
+    <div class="field field-channel">
+      <label for="channel">Channel</label>
+      <div class="input-prefix">
+        <span aria-hidden="true">twitch.tv/</span>
+        <input id="channel" name="channel" type="text" inputmode="text" spellcheck="false" autocapitalize="none" placeholder="login or user id" aria-describedby="channel-hint">
+      </div>
+      <span class="hint" id="channel-hint">Login or numeric id. Leave empty for global emotes only.</span>
+    </div>
+
+    <fieldset class="field">
+      <legend>Providers</legend>
+      <div class="chips" id="provider-chips">
+        <label class="chip" data-p="twitch"><input type="checkbox" name="provider" value="twitch"><span>Twitch</span></label>
+        <label class="chip" data-p="7tv"><input type="checkbox" name="provider" value="7tv"><span>7TV</span></label>
+        <label class="chip" data-p="bttv"><input type="checkbox" name="provider" value="bttv"><span>BTTV</span></label>
+        <label class="chip" data-p="ffz"><input type="checkbox" name="provider" value="ffz"><span>FFZ</span></label>
+      </div>
+    </fieldset>
+
+    <fieldset class="field">
+      <legend>Global emotes</legend>
+      <label class="switch"><input type="checkbox" id="global" name="global"><span class="track" aria-hidden="true"></span><span>Include</span></label>
+    </fieldset>
+
+    <fieldset class="field">
+      <legend>Size</legend>
+      <div class="seg" id="size-seg">
+        <label><input type="radio" name="size" value="1"><span>1x</span></label>
+        <label><input type="radio" name="size" value="2"><span>2x</span></label>
+        <label><input type="radio" name="size" value="3"><span>3x</span></label>
+        <label><input type="radio" name="size" value="4"><span>4x</span></label>
+      </div>
+    </fieldset>
+
+    <details class="settings" id="settings">
+      <summary>Settings</summary>
+      <div class="settings-body">
+        <div class="field">
+          <label for="api-base">API base URL</label>
+          <input id="api-base" name="api" type="url" spellcheck="false" placeholder="https://emotes.adamcy.pl">
+        </div>
+        <fieldset class="field">
+          <legend>API version</legend>
+          <div class="seg">
+            <label><input type="radio" name="version" value="v1"><span>v1</span></label>
+            <label><input type="radio" name="version" value="v2"><span>v2 preview</span></label>
+          </div>
+        </fieldset>
+        <button class="btn btn-sm" type="button" id="reset-settings">Reset to default</button>
+        <p class="hint">v2 is not deployed on the public instance yet. Point the base URL at a server that runs it.</p>
+      </div>
+    </details>
+    <button type="submit" class="visually-hidden">Load emotes</button>
+  </form>
+
+  <section class="summary" id="summary" aria-label="Result summary">
+    <div class="who" id="who"></div>
+    <div class="dist" id="dist"></div>
+  </section>
+  <div class="status" id="status" role="status" aria-live="polite"></div>
+
+  <div class="layout">
+    <aside class="side">
+      <section class="panel chat-panel" aria-labelledby="chat-title">
+        <header class="panel-head">
+          <h2 id="chat-title">Chat preview</h2>
+          <span class="hint" id="precedence"></span>
+        </header>
+        <div class="chat-log" id="chat-log" role="log" aria-label="Chat messages"></div>
+        <div class="chat-draft" id="chat-draft" aria-live="off"></div>
+        <form class="chat-form" id="chat-form">
+          <label for="msg" class="visually-hidden">Message</label>
+          <input id="msg" type="text" placeholder="Send a message" maxlength="500" spellcheck="false" autocomplete="off">
+          <button class="btn btn-primary" type="submit">Chat</button>
+        </form>
+        <ul class="matches" id="matches" aria-label="Emotes in your message"></ul>
+      </section>
+
+      <details class="panel req-panel" id="req-panel" open>
+        <summary class="panel-head"><h2>Requests</h2><span class="hint" id="rate"></span></summary>
+        <ol class="reqs" id="reqs"></ol>
+      </details>
+    </aside>
+
+    <section class="grid-panel" aria-labelledby="grid-title">
+      <div class="grid-tools">
+        <h2 id="grid-title">Emotes</h2>
+        <div class="filter">
+          <label for="filter" class="visually-hidden">Filter emotes by code</label>
+          <input id="filter" type="search" placeholder="Filter by code" spellcheck="false" autocomplete="off">
+        </div>
+        <span class="hint" id="result-count" aria-live="polite"></span>
+      </div>
+      <div class="grid" id="grid" role="list"></div>
+      <p class="empty" id="empty" hidden></p>
+      <div class="more-row"><button class="btn" type="button" id="more" hidden>Show more</button></div>
+    </section>
+  </div>
+</main>
+
+<dialog class="details" id="details" aria-labelledby="d-code">
+  <div class="d-head">
+    <div class="d-hero" id="d-hero"></div>
+    <div class="d-title">
+      <h2 id="d-code"></h2>
+      <p class="d-tags" id="d-tags"></p>
+    </div>
+    <form method="dialog"><button class="btn btn-sm d-close" aria-label="Close">Close</button></form>
+  </div>
+  <div class="d-actions" id="d-actions"></div>
+  <h3 class="d-sub">Sizes</h3>
+  <ul class="d-sizes" id="d-sizes"></ul>
+  <div id="d-route"></div>
+</dialog>
+
+<footer class="foot">
+  <div class="wrap">
+    <span class="spacer">Emote images load from each provider's CDN. temotes is <a href="https://github.com/adiq/temotes">open source</a> under AGPL-3.0.</span>
+    <a href="../reference/">API reference</a>
+    <span>Not affiliated with Twitch, 7TV, BetterTTV or FrankerFaceZ.</span>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<noscript><p class="wrap">The explorer needs JavaScript. You can still call the API directly, e.g. <a href="https://emotes.adamcy.pl/v1/channel/xqc/emotes/all">/v1/channel/xqc/emotes/all</a>.</p></noscript>
+<script type="module" src="demo.js"></script>
+</body>
+</html>

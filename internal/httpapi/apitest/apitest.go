@@ -1,5 +1,5 @@
 // Package apitest builds the complete public handler for tests, with every
-// upstream (Twitch token + Helix, 7TV GraphQL, BTTV, FFZ) faked by one
+// upstream (Twitch token + Helix, 7TV GraphQL, BTTV, FFZ, Kick) faked by one
 // httptest server that answers from the recorded fixtures in
 // testdata/upstream. It is used by the httpapi, v1, v2 and cmd tests.
 package apitest
@@ -25,6 +25,7 @@ import (
 	"github.com/adiq/temotes/internal/provider"
 	"github.com/adiq/temotes/internal/provider/bttv"
 	"github.com/adiq/temotes/internal/provider/ffz"
+	"github.com/adiq/temotes/internal/provider/kick"
 	"github.com/adiq/temotes/internal/provider/seventv"
 	"github.com/adiq/temotes/internal/provider/twitch"
 	"github.com/adiq/temotes/internal/service"
@@ -63,6 +64,11 @@ func RepoRoot(t testing.TB) string {
 //	/7tv/gql                                  7TV v4 GraphQL
 //	/bttv/3/...                               BetterTTV
 //	/ffz/v1/...                               FrankerFaceZ
+//	/kick/emotes/{slug}                       Kick (experimental)
+//
+// 7TV channel fixtures are seventv/v4_channel_<twitch id>.json, and
+// seventv/v4_channel_kick_<kick user id>.json for KICK connections (the
+// recorded xQc set, trimmed to its first 12 emotes).
 type Upstream struct {
 	Server *httptest.Server
 	dir    string
@@ -84,7 +90,7 @@ func NewUpstream(t testing.TB) *Upstream {
 		overrides: map[string][]byte{},
 		hits:      map[string]*atomic.Int64{},
 	}
-	for _, p := range []string{"twitch", "7tv", "bttv", "ffz"} {
+	for _, p := range []string{"twitch", "7tv", "bttv", "ffz", "kick"} {
 		u.hits[p] = &atomic.Int64{}
 	}
 	u.Server = httptest.NewServer(http.HandlerFunc(u.serve))
@@ -185,6 +191,8 @@ func (u *Upstream) serve(w http.ResponseWriter, r *http.Request) {
 		u.simple(w, "ffz", strings.TrimPrefix("/"+rest, "/v1"), map[string]string{
 			"/set/global": "global.json",
 		}, "/room/id/", "room_%s.json", "room_missing.json")
+	case "kick":
+		u.simple(w, "kick", "/"+rest, nil, "/emotes/", "emotes_%s.json", "emotes_missing.json")
 	default:
 		http.NotFound(w, r)
 	}
@@ -235,7 +243,11 @@ func (u *Upstream) seventv(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id, ok := req.Variables["id"].(string); ok {
-		if b, ok := u.fixture("seventv/v4_channel_" + id + ".json"); ok {
+		name := "seventv/v4_channel_" + id + ".json"
+		if req.Variables["platform"] == "KICK" {
+			name = "seventv/v4_channel_kick_" + id + ".json"
+		}
+		if b, ok := u.fixture(name); ok {
 			u.write(w, b)
 			return
 		}
@@ -296,9 +308,10 @@ func (u *Upstream) twitch(w http.ResponseWriter, r *http.Request, path string) {
 	}
 }
 
-// Providers builds the four real providers pointed at the fake upstream,
-// plus the Twitch user resolver.
-func (u *Upstream) Providers(t testing.TB, c *upstream.Client) (*provider.Registry, *twitch.UserResolver) {
+// Providers builds the real providers pointed at the fake upstream, plus
+// the Twitch user resolver: the four stable ones and, with withKick, the
+// experimental Kick provider last (as cmd/temotes registers them).
+func (u *Upstream) Providers(t testing.TB, c *upstream.Client, withKick bool) (*provider.Registry, *twitch.UserResolver) {
 	t.Helper()
 	base := u.Server.URL
 	helix, err := twitch.NewHelix(c, twitch.Config{
@@ -308,12 +321,16 @@ func (u *Upstream) Providers(t testing.TB, c *upstream.Client) (*provider.Regist
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg, err := provider.NewRegistry(
-		twitch.NewProvider(helix),
-		seventv.New(c, seventv.WithEndpoint(base+"/7tv/gql")),
-		bttv.New(c, bttv.WithBaseURL(base+"/bttv/3")),
-		ffz.New(c, ffz.WithBaseURL(base+"/ffz/v1")),
-	)
+	regs := []provider.Registration{
+		{Provider: twitch.NewProvider(helix)},
+		{Provider: seventv.New(c, seventv.WithEndpoint(base+"/7tv/gql"))},
+		{Provider: bttv.New(c, bttv.WithBaseURL(base+"/bttv/3"))},
+		{Provider: ffz.New(c, ffz.WithBaseURL(base+"/ffz/v1"))},
+	}
+	if withKick {
+		regs = append(regs, provider.Registration{Provider: kick.New(c, kick.WithBaseURL(base+"/kick")), Experimental: true})
+	}
+	reg, err := provider.NewRegistryOf(regs...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +419,7 @@ func New(t testing.TB, o Options) *Env {
 	t.Helper()
 	e := &Env{Upstream: NewUpstream(t), Config: Config(t, o.Env)}
 	client := upstream.New(upstream.WithTimeout(5*time.Second), upstream.WithRetryBackoff(time.Millisecond))
-	reg, users := e.Upstream.Providers(t, client)
+	reg, users := e.Upstream.Providers(t, client, e.Config.KickEnabled)
 	cooldown := o.FailureCooldown
 	if cooldown == 0 {
 		cooldown = -1

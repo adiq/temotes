@@ -54,7 +54,8 @@ export const DEFAULT_VERSION = 'v2'; // or 'v1' (deprecated)
 
 Visitors can also switch base URL and version in the demo's Settings panel, or
 link to it directly: `demo/?channel=xqc&providers=7tv,bttv&v=v1&api=https://emotes.example.com`
-(without `v`, the demo uses v2).
+(without `v`, the demo uses v2). `platform=kick` selects the **experimental**
+Kick support (v2 only; providers `kick` and `7tv`).
 
 The reference's "Test request" button uses the `servers` entry of each spec.
 

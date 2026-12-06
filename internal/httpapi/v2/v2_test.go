@@ -70,7 +70,7 @@ type httpResult struct {
 func TestProviders(t *testing.T) {
 	e := apitest.New(t, apitest.Options{})
 	r := mustGet(t, e, "/v2/providers", 200)
-	if string(r.body) != `{"providers":[{"name":"twitch"},{"name":"7tv"},{"name":"bttv"},{"name":"ffz"}]}` {
+	if string(r.body) != `{"providers":[{"name":"twitch"},{"name":"7tv"},{"name":"bttv"},{"name":"ffz"},{"name":"kick","experimental":true}]}` {
 		t.Fatalf("%s", r.body)
 	}
 }
@@ -171,8 +171,9 @@ func problem(t *testing.T, e *apitest.Env, path string, status int) map[string]a
 func TestErrors(t *testing.T) {
 	e := apitest.New(t, apitest.Options{})
 	for _, p := range []string{
-		"/v2/global/emotes/7tv,7tv", "/v2/global/emotes/7tv.7TV", "/v2/global/emotes/kick",
-		"/v2/global/emotes/all,7tv", "/v2/global/emotes/7tv,", "/v2/global/emotes/,7tv", "/v2/global/emotes/7tv,,bttv",
+		"/v2/global/emotes/7tv,7tv", "/v2/global/emotes/7tv.7TV", "/v2/global/emotes/youtube",
+		"/v2/global/emotes/all,7tv", "/v2/global/emotes/all-experimental,kick", "/v2/global/emotes/7tv.all-experimental",
+		"/v2/global/emotes/kick,KICK", "/v2/global/emotes/all-Experimental,7tv", "/v2/global/emotes/7tv,", "/v2/global/emotes/,7tv", "/v2/global/emotes/7tv,,bttv",
 	} {
 		m := problem(t, e, p, 400)
 		if !strings.Contains(m["detail"].(string), "providers") {
@@ -217,7 +218,7 @@ func TestChannel(t *testing.T) {
 		t.Fatal("id and login differ")
 	}
 	// Unknown platforms are a 404 (not a validation error).
-	m := problem(t, e, "/v2/channels/kick/adiq", 404)
+	m := problem(t, e, "/v2/channels/youtube/adiq", 404)
 	if m["detail"] != "unknown platform" {
 		t.Fatalf("unknown platform: %v", m)
 	}
@@ -750,6 +751,8 @@ func TestOpenAPIDocument(t *testing.T) {
 		"/v2/providers", "/v2/global/emotes/{providers}", "/v2/channels/{channel}/emotes/{providers}",
 		"/v2/channels/{platform}/{channel}", "/v2/global/emotes/{providers}/{code}/image",
 		"/v2/channels/{channel}/emotes/{providers}/{code}/image",
+		"/v2/channels/{platform}/{channel}/emotes/{providers}",
+		"/v2/channels/{platform}/{channel}/emotes/{providers}/{code}/image",
 	} {
 		if doc.Paths[p]["get"] == nil {
 			t.Errorf("document lacks GET %s", p)
@@ -799,14 +802,20 @@ func TestOpenAPIDocument(t *testing.T) {
 			}
 		}
 	}
-	var platform *huma.Param
-	for _, p := range oapi.Paths["/v2/channels/{platform}/{channel}"].Get.Parameters {
-		if p.Name == "platform" {
-			platform = p
+	for _, path := range []string{
+		"/v2/channels/{platform}/{channel}", "/v2/channels/{platform}/{channel}/emotes/{providers}",
+		"/v2/channels/{platform}/{channel}/emotes/{providers}/{code}/image",
+	} {
+		var platform *huma.Param
+		for _, p := range oapi.Paths[path].Get.Parameters {
+			if p.Name == "platform" {
+				platform = p
+			}
 		}
-	}
-	if platform == nil || platform.In != "path" || !slices.Equal(platform.Schema.Enum, []any{"twitch"}) {
-		t.Fatalf("platform parameter %+v", platform)
+		if platform == nil || platform.In != "path" || !slices.Equal(platform.Schema.Enum, []any{"twitch", "kick"}) ||
+			!strings.Contains(platform.Description, "Experimental") {
+			t.Fatalf("%s: platform parameter %+v", path, platform)
+		}
 	}
 }
 

@@ -23,13 +23,13 @@ type User struct {
 	Avatar      string         `json:"avatar"`
 }
 
-// Ref is the user's channel reference.
+// Ref is the user's channel reference (with the login as lookup hint).
 func (u User) Ref() emote.ChannelRef {
 	p := u.Platform
 	if p == "" {
 		p = emote.PlatformTwitch
 	}
-	return emote.ChannelRef{Platform: p, ID: u.ID}
+	return emote.ChannelRef{Platform: p, ID: u.ID, Login: u.Login}
 }
 
 // Hash is a stable content hash of the user's fields.

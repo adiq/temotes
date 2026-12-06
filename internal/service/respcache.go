@@ -23,7 +23,8 @@ type ResponseKey struct {
 	// Variant is a view-defined canonical encoding of query options
 	// (filters); 0 for none.
 	Variant uint64
-	// Scope is "" for global, else the channel id.
+	// Scope is "" for global, else the channel id (prefixed by
+	// "<platform>:" for platforms other than Twitch).
 	Scope string
 	// Extra is view-defined (e.g. a hash of the channel object embedded in
 	// the body).
@@ -39,6 +40,9 @@ func KeyFor(view string, variant uint64, scope Scope, extra uint64, r *Result) R
 	k := ResponseKey{View: view, Variant: variant, Extra: extra, N: uint8(r.n)}
 	if scope.isChannel {
 		k.Scope = scope.channel.ID
+		if p := scope.channel.Platform; p != emote.PlatformTwitch {
+			k.Scope = string(p) + ":" + k.Scope
+		}
 	}
 	for i := 0; i < r.n; i++ {
 		it := &r.items[i]

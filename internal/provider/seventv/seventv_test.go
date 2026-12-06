@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -106,6 +107,60 @@ func assertSorted(t *testing.T, imgs []emote.Image) {
 	for i := 1; i < len(imgs); i++ {
 		if key(imgs[i-1]) > key(imgs[i]) {
 			t.Fatalf("images not sorted at %d: %+v then %+v", i, imgs[i-1], imgs[i])
+		}
+	}
+}
+
+// Kick channels are looked up by their Kick user id through 7TV's KICK
+// connection; Twitch ones through TWITCH; other platforms never reach 7TV.
+func TestChannelPlatforms(t *testing.T) {
+	var mu sync.Mutex
+	var reqs []gqlReq
+	p := newProvider(t, func(w http.ResponseWriter, req gqlReq) {
+		mu.Lock()
+		reqs = append(reqs, req)
+		mu.Unlock()
+		name := "v4_channel_717013.json"
+		if req.Variables["platform"] == "KICK" {
+			name = "v4_channel_kick_676.json"
+		}
+		_, _ = w.Write(fixture(t, name))
+	})
+	got, err := p.Channel(context.Background(), emote.ChannelRef{Platform: emote.PlatformKick, ID: "676", Login: "xqc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 12 || got[0].Code != "peepoClap" || got[0].Provider != emote.SevenTV {
+		t.Fatalf("got %d emotes, first %+v", len(got), got[0])
+	}
+	if _, err := p.Channel(context.Background(), emote.ChannelRef{Platform: emote.PlatformTwitch, ID: "717013"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Channel(context.Background(), emote.ChannelRef{ID: "717013"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Channel(context.Background(), emote.ChannelRef{Platform: "youtube", ID: "1"}); !errors.Is(err, provider.ErrNotFound) {
+		t.Fatalf("unknown platform: %v", err)
+	}
+	if _, err := p.Channel(context.Background(), emote.ChannelRef{Platform: emote.PlatformKick, ID: "xqc"}); !errors.Is(err, provider.ErrNotFound) {
+		t.Fatalf("non-numeric kick id: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(reqs) != 3 {
+		t.Fatalf("%d requests", len(reqs))
+	}
+	for i, want := range []map[string]any{
+		{"platform": "KICK", "id": "676"},
+		{"platform": "TWITCH", "id": "717013"},
+		{"platform": "TWITCH", "id": "717013"},
+	} {
+		if !reflect.DeepEqual(reqs[i].Variables, want) {
+			t.Errorf("request %d variables %v, want %v", i, reqs[i].Variables, want)
+		}
+		if !strings.Contains(reqs[i].Query, "userByConnection(platform:$platform,platformId:$id)") ||
+			!strings.Contains(reqs[i].Query, "$platform:Platform!") {
+			t.Errorf("request %d query %s", i, reqs[i].Query)
 		}
 	}
 }

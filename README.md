@@ -2,7 +2,8 @@
 
 One HTTP API for Twitch chat emotes from **Twitch**, **7TV**, **BetterTTV** and
 **FrankerFaceZ**: global emotes, a channel's emotes, channel lookup and an
-image redirect, normalised into one format and cached in two tiers.
+image redirect, normalised into one format and cached in two tiers. v2 also
+has [experimental Kick support](#kick-experimental).
 
 - **Documentation and live demo:** <https://adiq.github.io/temotes/>
 - **Public instance:** <https://emotes.adamcy.pl> (free to use; please keep
@@ -67,6 +68,27 @@ A provider's `status` is `ok`, `degraded` (stale data served because the
 provider is failing), `not_found` (the provider does not know the channel) or
 `unavailable` (it failed and nothing was cached). Lists with a degraded or
 unavailable provider carry the header `X-Temotes-Degraded: true`.
+
+#### Kick (experimental)
+
+v2 can also serve Kick channels: the `kick` platform (channels by slug) and
+the `kick` provider (Kick's own emotes). **Experimental:** it relies on an
+undocumented Kick endpoint; it may break or be removed without notice and is
+excluded from `all`. Ask for `kick` by name, or use `all-experimental`
+(everything `all` has plus every experimental provider). Only 7TV and Kick's
+own emotes exist for Kick channels (`twitch`, `bttv` and `ffz` report
+`not_found`); a Kick emote has a single image (scale 1, format `unknown`).
+
+```sh
+curl https://emotes.adamcy.pl/v2/channels/kick/xqc
+curl https://emotes.adamcy.pl/v2/channels/kick/xqc/emotes/kick,7tv
+curl https://emotes.adamcy.pl/v2/global/emotes/kick
+curl -I https://emotes.adamcy.pl/v2/channels/kick/xqc/emotes/kick/xqcL/image
+```
+
+`/v2/channels/{platform}/{channel}/emotes/{providers}` (and `.../{code}/image`)
+work for `twitch` too and answer exactly like the platform-less routes, which
+keep meaning Twitch. Operators can turn Kick off with `KICK_ENABLED=false`.
 
 ### v1 (deprecated)
 
@@ -201,6 +223,7 @@ a startup error.
 | **Upstreams** | | |
 | `FETCHER_TIMEOUT` | `10` | Timeout of one request to an upstream provider (1.x default was 3). |
 | `PROXY_MAX_AGE` | `86400` | `Cache-Control` max-age of the emote image redirect. |
+| `KICK_ENABLED` | `true` | Serve the **experimental** Kick platform and provider in v2 (an undocumented Kick endpoint; may break without notice). `false`: they do not exist. |
 | **Rate limiting** (per client IP, fixed window) | | |
 | `RATE_LIMIT_ENABLED` | `true` | Turn the limiter on or off. |
 | `RATE_LIMIT_MAX` | `10` | Requests allowed per window. |
@@ -250,6 +273,10 @@ cache.
   not retried for a few seconds. Failures are never cached.
 - **Negative caching.** "This channel does not exist on this provider" is
   remembered for `CACHE_NEGATIVE_TTL` and answered as an empty list.
+- **Kick (experimental).** One Kick request returns a channel and its Kick
+  emotes; that document is cached once per slug with the channel-emote TTLs
+  and serves both the channel lookup and the `kick` set. Kick is only called
+  on demand (never pre-warmed).
 - **Pre-encoded responses.** When a set is loaded, its JSON for every API
   version is encoded once; requests only concatenate the encoded parts.
 

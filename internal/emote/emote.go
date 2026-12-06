@@ -12,19 +12,29 @@ const (
 	SevenTV Provider = "7tv"
 	BTTV    Provider = "bttv"
 	FFZ     Provider = "ffz"
+	// Kick is experimental: it relies on an undocumented Kick website
+	// endpoint (see internal/provider/kick).
+	Kick Provider = "kick"
 )
 
-// Platform identifies the streaming platform a channel lives on. Only Twitch
-// is implemented; the type exists so Kick/YouTube can be added without
-// reshaping the model.
+// Platform identifies the streaming platform a channel lives on.
 type Platform string
 
-const PlatformTwitch Platform = "twitch"
+const (
+	PlatformTwitch Platform = "twitch"
+	// PlatformKick is experimental (see Kick).
+	PlatformKick Platform = "kick"
+)
 
-// ChannelRef addresses a channel by its stable platform id (never a login).
+// ChannelRef addresses a channel by its stable platform id. Caches key
+// channels by Platform and ID only.
 type ChannelRef struct {
 	Platform Platform
 	ID       string
+	// Login is the channel's current login on its platform (the slug on
+	// Kick) when known, else "". It is a lookup hint for upstreams keyed by
+	// name (Kick's) and never part of a cache key.
+	Login string
 }
 
 // Format is an image container format.
@@ -35,6 +45,11 @@ const (
 	FormatAVIF Format = "avif"
 	FormatGIF  Format = "gif"
 	FormatPNG  Format = "png"
+	// FormatUnknown marks an image whose container format the provider does
+	// not report (Kick): the URL serves whatever was uploaded, and the
+	// response's Content-Type is the only authority. It sorts after every
+	// known format.
+	FormatUnknown Format = "unknown"
 )
 
 // Theme is the background an image variant is designed for. Empty means the
@@ -72,6 +87,7 @@ type Emote struct {
 	Animated  bool     `json:"animated"`
 	ZeroWidth bool     `json:"zero_width"`
 	// Images lists every rendition, ordered by scale ascending, then by
-	// format in the order webp, avif, gif, png, static before animated.
+	// format in the order webp, avif, gif, png, unknown, static before
+	// animated.
 	Images []Image `json:"images"`
 }

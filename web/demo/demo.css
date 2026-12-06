@@ -394,6 +394,24 @@ input[type="url"]:focus {
   font-weight: 600;
 }
 
+.experimental-note {
+  margin: 12px 0 0;
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line-strong));
+  background: color-mix(in srgb, var(--warn) 8%, var(--panel));
+  color: var(--ink);
+  font-size: 15px;
+}
+.experimental-note[hidden],
+.chip[hidden] {
+  display: none;
+}
+.seg input:disabled + span {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .status {
   margin: 12px 0 0;
   font-size: 15px;

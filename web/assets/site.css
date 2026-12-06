@@ -44,6 +44,7 @@
   --p-7tv: #4fd3e6;
   --p-bttv: #ff6b81;
   --p-ffz: #8fdc6a;
+  --p-kick: #53fc18;
   --radius: 10px;
   --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --display: "Space Grotesk", "Inter", system-ui, sans-serif;
@@ -360,6 +361,9 @@ pre {
 }
 [data-p="ffz"] {
   --c: var(--p-ffz);
+}
+[data-p="kick"] {
+  --c: var(--p-kick);
 }
 
 /* ---------- chat (shared by landing and demo) ---------- */

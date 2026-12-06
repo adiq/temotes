@@ -123,6 +123,28 @@
     <p class="fine" id="count-note">Global set sizes are read live from the public instance when this page loads.</p>
   </section>
 
+  <section class="band wrap" id="kick" aria-labelledby="kick-title">
+    <div class="band-head">
+      <h2 id="kick-title">Kick channels <span class="tag tag-deprecated">Experimental</span></h2>
+      <p>v2 can also serve Kick channels: look a channel up by its slug and list its emotes from Kick itself (the <code>kick</code> provider) and from 7TV. This relies on an undocumented Kick endpoint; it may break or be removed without notice, and <code>kick</code> is never part of <code>all</code>.</p>
+    </div>
+    <div class="steps">
+      <div class="step">
+        <h3>What works</h3>
+        <p>Channels at <code>/v2/channels/kick/{slug}</code>, their emotes from <code>kick</code> and <code>7tv</code> (Twitch, BetterTTV and FrankerFaceZ report <code>not_found</code>), Kick's global emotes, and image redirects. Name <code>kick</code> explicitly or use <code>all-experimental</code>. Each Kick emote has a single image (scale 1, format <code>unknown</code>).</p>
+      </div>
+      <div class="code">
+        <div class="code-label">Shell<button class="btn btn-sm copy" type="button" data-copy="kick-curl">Copy</button></div>
+<pre id="kick-curl">curl -s https://emotes.adamcy.pl/v2/channels/kick/xqc
+curl -s https://emotes.adamcy.pl/v2/channels/kick/xqc/emotes/kick,7tv
+curl -s https://emotes.adamcy.pl/v2/channels/kick/xqc/emotes/all-experimental
+curl -s https://emotes.adamcy.pl/v2/global/emotes/kick
+curl -sI https://emotes.adamcy.pl/v2/channels/kick/xqc/emotes/kick/xqcL/image</pre>
+      </div>
+    </div>
+    <p class="fine">The same platform-explicit routes work for Twitch (<code>/v2/channels/twitch/{channel}/emotes/…</code>) and answer exactly like the shorter <code>/v2/channels/{channel}/emotes/…</code>, which keep meaning Twitch. v1 stays Twitch-only. Self-hosted instances can turn Kick off with <code>KICK_ENABLED=false</code>.</p>
+  </section>
+
   <section class="band wrap" id="quick-start" aria-labelledby="qs-title">
     <div class="band-head">
       <h2 id="qs-title">Quick start</h2>
@@ -180,6 +202,7 @@ emotes.get(<span class="tok-s">'xqcL'</span>); <span class="tok-c">// "https://s
           <li>Image format, scale and pixel size, one format per emote by default; pick formats, scales and Twitch themes with query parameters</li>
           <li>Per-provider status, so one failing provider never fails the request</li>
           <li>Image redirects for global emotes too, and RFC 9457 error bodies</li>
+          <li><a href="#kick">Kick channels</a> (experimental)</li>
         </ul>
         <p><a href="reference/?api=v2">v2 reference</a> <span aria-hidden="true">·</span> <a href="openapi/v2.yaml">openapi/v2.yaml</a></p>
       </article>
@@ -227,7 +250,7 @@ emotes.get(<span class="tok-s">'xqcL'</span>); <span class="tok-c">// "https://s
     </div>
     <div id="self-host">
       <h2>Run your own</h2>
-      <p>temotes is a single Go binary with Redis as an optional cache. It needs a Twitch application's client ID and secret; the other providers need no credentials.</p>
+      <p>temotes is a single Go binary with Redis as an optional cache. It needs a Twitch application's client ID and secret; the other providers (and the experimental Kick support) need no credentials.</p>
       <p>The <a href="https://github.com/adiq/temotes#readme">README</a> covers configuration, the Docker image and health checks. Point the demo at your instance from its settings panel.</p>
     </div>
   </section>
@@ -238,7 +261,7 @@ emotes.get(<span class="tok-s">'xqcL'</span>); <span class="tok-c">// "https://s
     <span class="spacer">temotes is open source under the <a href="https://github.com/adiq/temotes/blob/main/LICENSE">AGPL-3.0</a> licence.</span>
     <a href="https://github.com/adiq/temotes">GitHub</a>
     <a href="https://github.com/adiq/temotes/issues">Report an issue</a>
-    <span>Not affiliated with Twitch, 7TV, BetterTTV or FrankerFaceZ.</span>
+    <span>Not affiliated with Twitch, 7TV, BetterTTV, FrankerFaceZ or Kick.</span>
   </div>
 </footer>
 

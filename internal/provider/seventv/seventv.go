@@ -32,7 +32,7 @@ const itemFields = `id alias flags{zeroWidth} emote{id defaultName flags{animate
 const (
 	globalQuery = `query($page:Int,$perPage:Int){emoteSets{global{id name emotes(page:$page,perPage:$perPage){totalCount pageCount items{` + itemFields + `}}}}}`
 
-	channelQuery = `query($id:String!,$page:Int,$perPage:Int){users{userByConnection(platform:TWITCH,platformId:$id){id style{activeEmoteSetId activeEmoteSet{id name emotes(page:$page,perPage:$perPage){totalCount pageCount items{` + itemFields + `}}}}}}}`
+	channelQuery = `query($platform:Platform!,$id:String!,$page:Int,$perPage:Int){users{userByConnection(platform:$platform,platformId:$id){id style{activeEmoteSetId activeEmoteSet{id name emotes(page:$page,perPage:$perPage){totalCount pageCount items{` + itemFields + `}}}}}}}`
 )
 
 // Provider is the 7TV provider. It is safe for concurrent use.
@@ -76,9 +76,19 @@ func (p *Provider) Global(ctx context.Context) ([]emote.Emote, error) {
 	return p.collect(ctx, map[string]any{}, fetch)
 }
 
-// Channel implements provider.Provider. ch.ID must be a Twitch user id.
+// connections maps a channel's platform to 7TV's connection platform.
+var connections = map[emote.Platform]string{
+	"":                   "TWITCH",
+	emote.PlatformTwitch: "TWITCH",
+	emote.PlatformKick:   "KICK",
+}
+
+// Channel implements provider.Provider. ch.ID must be the numeric user id
+// on its platform: Twitch, or Kick (the user_id, which is what 7TV stores
+// for KICK connections).
 func (p *Provider) Channel(ctx context.Context, ch emote.ChannelRef) ([]emote.Emote, error) {
-	if ch.Platform != "" && ch.Platform != emote.PlatformTwitch {
+	platform, ok := connections[ch.Platform]
+	if !ok {
 		return nil, fmt.Errorf("seventv: platform %q: %w", ch.Platform, provider.ErrNotFound)
 	}
 	if !isDigits(ch.ID) {
@@ -98,7 +108,7 @@ func (p *Provider) Channel(ctx context.Context, ch emote.ChannelRef) ([]emote.Em
 		}
 		return &u.Style.ActiveEmoteSet.Emotes, nil
 	}
-	return p.collect(ctx, map[string]any{"id": ch.ID}, fetch)
+	return p.collect(ctx, map[string]any{"platform": platform, "id": ch.ID}, fetch)
 }
 
 type fetchFunc func(ctx context.Context, vars map[string]any) (*emoteList, error)

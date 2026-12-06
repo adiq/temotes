@@ -1,0 +1,20 @@
+# Only go.mod, go.sum and the Go sources are needed to build the image.
+.git
+.github
+.idea
+.vscode
+.env
+.env.*
+!.env.example
+*.md
+docs/
+web/
+testdata/
+dist/
+coverage.*
+*.out
+/temotes
+compose.yaml
+Dockerfile
+.dockerignore
+Makefile

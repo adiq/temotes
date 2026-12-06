@@ -1,0 +1,611 @@
+# temotes API v1 — hand-written OpenAPI description.
+# v1 is frozen: this file documents the behaviour of the live service at
+# https://emotes.adamcy.pl and is maintained by hand. Examples were captured
+# from the live API.
+openapi: 3.1.0
+info:
+  title: temotes API
+  version: "1.0.0"
+  summary: Twitch, 7TV, BetterTTV and FrankerFaceZ emotes from one API.
+  description: |
+    temotes aggregates the emotes a Twitch chat can show — native Twitch
+    emotes plus the 7TV, BetterTTV and FrankerFaceZ extensions — behind one
+    small, cache-friendly JSON API.
+
+    **v1 is stable and frozen.** It will keep answering exactly like this.
+    New features land in [v2](?api=v2) (preview).
+
+    ### Providers
+
+    Emotes carry a numeric `provider`:
+
+    | value | provider     | path name |
+    |-------|--------------|-----------|
+    | `0`   | Twitch       | `twitch`  |
+    | `1`   | 7TV          | `7tv`     |
+    | `2`   | BetterTTV    | `bttv`    |
+    | `3`   | FrankerFaceZ | `ffz`     |
+
+    The `{services}` path segment is one or more path names joined with dots
+    (`7tv.bttv`), or the single word `all`.
+
+    ### Sizes
+
+    Each emote lists the sizes its provider offers: Twitch `1x 2x 4x`,
+    7TV `1x 2x 3x 4x`, BetterTTV `1x 2x 3x`, FrankerFaceZ `1x 2x 4x`
+    (FrankerFaceZ emotes may have fewer). `1x` is the chat size (28 px tall);
+    the others are multiples of it.
+
+    ### CORS, rate limits and caching
+
+    Every response carries `Access-Control-Allow-Origin: *`, so the API can
+    be called straight from a browser. Each client IP may make about
+    **60 requests per minute**; the `X-RateLimit-*` headers report the
+    budget and a request over it gets `429`. Emote sets change rarely, so
+    cache responses on your side.
+
+    ### Errors
+
+    Errors are JSON objects with a single `error` string, e.g.
+    `{"error":"User not found"}`.
+  license:
+    name: AGPL-3.0
+    url: https://github.com/adiq/temotes/blob/main/LICENSE
+  contact:
+    name: temotes on GitHub
+    url: https://github.com/adiq/temotes
+externalDocs:
+  description: Documentation site and live demo
+  url: https://adiq.github.io/temotes/
+servers:
+  - url: https://emotes.adamcy.pl
+    description: Public instance
+tags:
+  - name: Emotes
+    description: Emote lists for the whole platform or one channel.
+  - name: Images
+    description: Redirects to an emote image, usable directly as an `<img src>`.
+  - name: Channels
+    description: Resolve a Twitch channel.
+  - name: Health
+    description: Liveness and readiness probes for operators.
+
+paths:
+  /v1/global/emotes/{services}:
+    get:
+      tags: [Emotes]
+      operationId: getGlobalEmotes
+      summary: List global emotes
+      description: |
+        Emotes that work in every channel, for the requested providers.
+        Results are grouped by provider, in the order the providers appear in
+        `{services}` (`all` means twitch, 7tv, bttv, ffz); each provider's
+        emotes keep the provider's own order.
+      parameters:
+        - $ref: "#/components/parameters/Services"
+      responses:
+        "200":
+          description: The global emotes. An empty array when a provider has none.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Emote"
+              examples:
+                twitch:
+                  summary: GET /v1/global/emotes/twitch (first 2 of 301)
+                  value:
+                    - provider: 0
+                      code: Kappa
+                      urls:
+                        - size: 1x
+                          url: https://static-cdn.jtvnw.net/emoticons/v2/25/default/light/1.0
+                        - size: 2x
+                          url: https://static-cdn.jtvnw.net/emoticons/v2/25/default/light/2.0
+                        - size: 4x
+                          url: https://static-cdn.jtvnw.net/emoticons/v2/25/default/light/3.0
+                    - provider: 0
+                      code: LUL
+                      urls:
+                        - size: 1x
+                          url: https://static-cdn.jtvnw.net/emoticons/v2/425618/default/light/1.0
+                        - size: 2x
+                          url: https://static-cdn.jtvnw.net/emoticons/v2/425618/default/light/2.0
+                        - size: 4x
+                          url: https://static-cdn.jtvnw.net/emoticons/v2/425618/default/light/3.0
+                bttvFfz:
+                  summary: GET /v1/global/emotes/bttv.ffz (excerpt)
+                  value:
+                    - provider: 2
+                      code: FeelsBadMan
+                      urls:
+                        - size: 1x
+                          url: https://cdn.betterttv.net/emote/566c9fc265dbbdab32ec053b/1x
+                        - size: 2x
+                          url: https://cdn.betterttv.net/emote/566c9fc265dbbdab32ec053b/2x
+                        - size: 3x
+                          url: https://cdn.betterttv.net/emote/566c9fc265dbbdab32ec053b/3x
+                    - provider: 3
+                      code: CatBag
+                      urls:
+                        - size: 1x
+                          url: https://cdn.frankerfacez.com/emote/25927/1
+                        - size: 2x
+                          url: https://cdn.frankerfacez.com/emote/25927/2
+                        - size: 4x
+                          url: https://cdn.frankerfacez.com/emote/25927/4
+        "400":
+          $ref: "#/components/responses/InvalidServices"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/channel/{channel}/emotes/{services}:
+    get:
+      tags: [Emotes]
+      operationId: getChannelEmotes
+      summary: List channel emotes
+      description: |
+        Emotes enabled in one channel, for the requested providers: the
+        channel's Twitch subscriber/follower emotes and its 7TV, BetterTTV and
+        FrankerFaceZ emote sets. Global emotes are **not** included; fetch
+        them separately with `GET /v1/global/emotes/{services}`.
+
+        A channel without an account or emote set on a provider simply
+        contributes no emotes, so the result can be an empty array.
+      parameters:
+        - $ref: "#/components/parameters/Channel"
+        - $ref: "#/components/parameters/Services"
+      responses:
+        "200":
+          description: The channel's emotes.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Emote"
+              examples:
+                sevenTv:
+                  summary: GET /v1/channel/adiq/emotes/7tv (first 2 of 14)
+                  value:
+                    - provider: 1
+                      code: Bedge
+                      urls:
+                        - size: 1x
+                          url: https://cdn.7tv.app/emote/01F6MXJD8R000F76KNAAV5HDGD/1x.webp
+                        - size: 2x
+                          url: https://cdn.7tv.app/emote/01F6MXJD8R000F76KNAAV5HDGD/2x.webp
+                        - size: 3x
+                          url: https://cdn.7tv.app/emote/01F6MXJD8R000F76KNAAV5HDGD/3x.webp
+                        - size: 4x
+                          url: https://cdn.7tv.app/emote/01F6MXJD8R000F76KNAAV5HDGD/4x.webp
+                    - provider: 1
+                      code: delordWuda
+                      urls:
+                        - size: 1x
+                          url: https://cdn.7tv.app/emote/01F8Y9259R000492R7CBZWMGCC/1x.webp
+                        - size: 2x
+                          url: https://cdn.7tv.app/emote/01F8Y9259R000492R7CBZWMGCC/2x.webp
+                        - size: 3x
+                          url: https://cdn.7tv.app/emote/01F8Y9259R000492R7CBZWMGCC/3x.webp
+                        - size: 4x
+                          url: https://cdn.7tv.app/emote/01F8Y9259R000492R7CBZWMGCC/4x.webp
+                twitchFfz:
+                  summary: GET /v1/channel/xqc/emotes/twitch.ffz (excerpt)
+                  value:
+                    - provider: 0
+                      code: xqcL
+                      urls:
+                        - size: 1x
+                          url: https://static-cdn.jtvnw.net/emoticons/v2/1035663/default/light/1.0
+                        - size: 2x
+                          url: https://static-cdn.jtvnw.net/emoticons/v2/1035663/default/light/2.0
+                        - size: 4x
+                          url: https://static-cdn.jtvnw.net/emoticons/v2/1035663/default/light/3.0
+                    - provider: 3
+                      code: WideHard
+                      urls:
+                        - size: 1x
+                          url: https://cdn.frankerfacez.com/emote/246878/1
+                        - size: 2x
+                          url: https://cdn.frankerfacez.com/emote/246878/2
+                        - size: 4x
+                          url: https://cdn.frankerfacez.com/emote/246878/4
+                empty:
+                  summary: A channel with no emotes on the requested provider
+                  value: []
+        "400":
+          $ref: "#/components/responses/InvalidServices"
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/channel/{channel}/emotes/{services}/proxy:
+    get:
+      tags: [Images]
+      operationId: getChannelEmoteImage
+      summary: Redirect to a channel emote image
+      description: |
+        Looks up `emote` among the channel's emotes for the given providers
+        and answers with a `307` redirect to its image on the provider's CDN.
+        Point an `<img>` straight at it:
+
+        ```html
+        <img src="https://emotes.adamcy.pl/v1/channel/adiq/emotes/7tv/proxy?emote=Bedge&size=2x"
+             alt="Bedge" height="56">
+        ```
+
+        The code is matched exactly (case-sensitive). Only channel emotes are
+        searched — global emotes have no proxy route in v1. Each image load
+        counts against the rate limit, so prefer the emote list for pages
+        that show many emotes.
+      parameters:
+        - $ref: "#/components/parameters/Channel"
+        - $ref: "#/components/parameters/Services"
+        - name: emote
+          in: query
+          required: true
+          description: The emote code, exactly as typed in chat.
+          schema:
+            type: string
+            minLength: 1
+          example: Bedge
+        - name: size
+          in: query
+          required: false
+          description: |
+            Image size. Omit it to get the largest size the emote has. A size
+            the emote does not offer (for example `3x` for a Twitch emote)
+            answers `404 emote not found` rather than falling back.
+          schema:
+            $ref: "#/components/schemas/Size"
+          example: 2x
+      responses:
+        "307":
+          description: Redirect to the image on the provider's CDN.
+          headers:
+            Location:
+              description: Absolute URL of the image.
+              schema:
+                type: string
+                format: uri
+              example: https://cdn.7tv.app/emote/01F6MXJD8R000F76KNAAV5HDGD/2x.webp
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+        "400":
+          description: Missing `emote`, an invalid `size` or invalid services.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                emoteRequired:
+                  summary: No emote parameter
+                  value:
+                    error: emote is required
+                invalidSize:
+                  summary: size is not 1x, 2x, 3x or 4x
+                  value:
+                    error: invalid size
+                invalidService:
+                  summary: Unknown provider in the path
+                  value:
+                    error: "Invalid service: foo"
+        "404":
+          description: The channel does not exist, or it has no emote with that code and size.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                emoteNotFound:
+                  summary: No such emote (or not in that size)
+                  value:
+                    error: emote not found
+                userNotFound:
+                  summary: Unknown channel
+                  value:
+                    error: User not found
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/channel/{channel}/id:
+    get:
+      tags: [Channels]
+      operationId: getChannelIdentifiers
+      summary: Resolve a channel
+      description: |
+        Resolves a Twitch login or numeric user id to the channel's id,
+        login, display name and avatar.
+      parameters:
+        - $ref: "#/components/parameters/Channel"
+      responses:
+        "200":
+          description: The channel.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelIdentifiers"
+              examples:
+                adiq:
+                  summary: GET /v1/channel/adiq/id (or /v1/channel/717013/id)
+                  value:
+                    id: 717013
+                    login: adiq
+                    display_name: adiq
+                    avatar: https://static-cdn.jtvnw.net/jtv_user_pictures/adiq-profile_image-9ffbecb81fdacbd8-300x300.png
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /livez:
+    get:
+      tags: [Health]
+      operationId: getLiveness
+      summary: Liveness probe
+      description: Answers `OK` while the process is running.
+      responses:
+        "200":
+          description: The server is running.
+          content:
+            text/plain:
+              schema:
+                type: string
+                const: OK
+              example: OK
+
+  /readyz:
+    get:
+      tags: [Health]
+      operationId: getReadiness
+      summary: Readiness probe
+      description: Answers `OK` when the server and its dependencies are ready to serve traffic.
+      responses:
+        "200":
+          description: Ready to serve traffic.
+          content:
+            text/plain:
+              schema:
+                type: string
+                const: OK
+              example: OK
+        "503":
+          description: Not ready yet, or a dependency is unavailable.
+          content:
+            text/plain:
+              schema:
+                type: string
+
+components:
+  parameters:
+    Channel:
+      name: channel
+      in: path
+      required: true
+      description: A Twitch login (case-insensitive) or a numeric Twitch user id.
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9_]{1,25}$"
+      examples:
+        login:
+          summary: Login
+          value: adiq
+        id:
+          summary: Numeric user id
+          value: "717013"
+    Services:
+      name: services
+      in: path
+      required: true
+      description: |
+        Providers to include: `twitch`, `7tv`, `bttv`, `ffz` joined with dots
+        (`7tv.bttv.ffz`), or `all`. Each provider may appear once, and `all`
+        cannot be combined with others.
+      schema:
+        type: string
+        pattern: "^(all|(twitch|7tv|bttv|ffz)(\\.(twitch|7tv|bttv|ffz)){0,3})$"
+      examples:
+        all:
+          summary: Every provider
+          value: all
+        one:
+          summary: One provider
+          value: 7tv
+        several:
+          summary: Several providers
+          value: 7tv.bttv.ffz
+
+  headers:
+    X-RateLimit-Limit:
+      description: Requests allowed per window (per client IP).
+      schema:
+        type: integer
+      example: 60
+    X-RateLimit-Remaining:
+      description: Requests left in the current window.
+      schema:
+        type: integer
+      example: 59
+    X-RateLimit-Reset:
+      description: Seconds until the window resets.
+      schema:
+        type: integer
+      example: 60
+    Retry-After:
+      description: Seconds to wait before retrying. Sent by newer deployments.
+      schema:
+        type: integer
+      example: 12
+
+  schemas:
+    Provider:
+      type: integer
+      enum: [0, 1, 2, 3]
+      description: "Emote source: 0 Twitch, 1 7TV, 2 BetterTTV, 3 FrankerFaceZ."
+      x-enum-varnames: [Twitch, SevenTV, BetterTTV, FrankerFaceZ]
+      x-enum-descriptions: [Twitch, 7TV, BetterTTV, FrankerFaceZ]
+      example: 1
+    Size:
+      type: string
+      enum: [1x, 2x, 3x, 4x]
+      description: Image size multiplier; `1x` is chat size (28 px tall).
+      example: 2x
+    EmoteUrl:
+      type: object
+      required: [size, url]
+      additionalProperties: false
+      properties:
+        size:
+          $ref: "#/components/schemas/Size"
+        url:
+          type: string
+          format: uri
+          description: Direct URL of the image on the provider's CDN.
+          example: https://cdn.7tv.app/emote/01F6MXJD8R000F76KNAAV5HDGD/2x.webp
+    Emote:
+      type: object
+      required: [provider, code, urls]
+      additionalProperties: false
+      properties:
+        provider:
+          $ref: "#/components/schemas/Provider"
+        code:
+          type: string
+          description: The text that shows this emote in chat (case-sensitive).
+          example: Bedge
+        urls:
+          type: array
+          description: The sizes available, smallest first.
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/EmoteUrl"
+    ChannelIdentifiers:
+      type: object
+      required: [id, login, display_name, avatar]
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: Twitch user id.
+          example: 717013
+        login:
+          type: string
+          description: Lowercase Twitch login.
+          example: adiq
+        display_name:
+          type: string
+          description: Display name as shown in chat.
+          example: adiq
+        avatar:
+          type: string
+          format: uri
+          description: Profile image URL (300×300).
+          example: https://static-cdn.jtvnw.net/jtv_user_pictures/adiq-profile_image-9ffbecb81fdacbd8-300x300.png
+    Error:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error:
+          type: string
+          description: Human-readable error message.
+          example: User not found
+
+  responses:
+    InvalidServices:
+      description: The `{services}` segment is invalid.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            invalidService:
+              summary: Unknown provider (note that commas are not accepted in v1)
+              value:
+                error: "Invalid service: foo"
+            duplicate:
+              summary: The same provider twice
+              value:
+                error: Duplicate services specified
+            allAndOthers:
+              summary: all combined with a provider
+              value:
+                error: Cannot specify all and other services
+    UserNotFound:
+      description: No Twitch channel with that login or id.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: User not found
+    NotFound:
+      description: No such route.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: Not Found
+    RateLimited:
+      description: Too many requests from this IP; wait for the window to reset.
+      headers:
+        X-RateLimit-Limit:
+          $ref: "#/components/headers/X-RateLimit-Limit"
+        X-RateLimit-Remaining:
+          $ref: "#/components/headers/X-RateLimit-Remaining"
+        X-RateLimit-Reset:
+          $ref: "#/components/headers/X-RateLimit-Reset"
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: Rate limit reached
+    InternalError:
+      description: An upstream provider or the service itself failed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: Internal Server Error

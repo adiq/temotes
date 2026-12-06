@@ -881,3 +881,44 @@ func TestCloseWaitsAndStopsRefreshes(t *testing.T) {
 		t.Fatal("background refresh started after Close")
 	}
 }
+
+func TestGetFresh(t *testing.T) {
+	e := newEnv(t, true)
+	l := &fakeLoader{}
+	if _, _, ok := e.c.GetFresh("k", pol); ok {
+		t.Fatal("GetFresh on empty cache reported ok")
+	}
+	mustGet(t, e.c, "k", pol, l)
+	e.clk.Advance(5 * time.Second)
+	v, m, ok := e.c.GetFresh("k", pol)
+	if !ok || v != "v1" || m.Source != SourceMemory || m.Age != 5*time.Second || m.Stale {
+		t.Fatalf("fresh: %q %+v %v", v, m, ok)
+	}
+	e.clk.Advance(10 * time.Second) // stale: GetFresh must decline without refreshing
+	if _, _, ok := e.c.GetFresh("k", pol); ok {
+		t.Fatal("GetFresh served a stale entry")
+	}
+	if n := l.calls.Load(); n != 1 {
+		t.Fatalf("GetFresh called the loader: %d calls", n)
+	}
+
+	// Negative entries are served while live.
+	l2 := &fakeLoader{}
+	l2.setErr(ErrNotFound)
+	if _, m, err := e.c.Get(context.Background(), "neg", pol, l2.load); err != nil || !m.NotFound {
+		t.Fatalf("negative load: %+v %v", m, err)
+	}
+	if _, m, ok := e.c.GetFresh("neg", pol); !ok || !m.NotFound {
+		t.Fatalf("negative GetFresh: %+v %v", m, ok)
+	}
+	e.clk.Advance(31 * time.Second)
+	if _, _, ok := e.c.GetFresh("neg", pol); ok {
+		t.Fatal("expired negative entry served")
+	}
+
+	// A store-only entry is not visible to GetFresh.
+	r, _ := e.replica(t)
+	if _, _, ok := r.GetFresh("k", pol); ok {
+		t.Fatal("GetFresh read the shared tier")
+	}
+}

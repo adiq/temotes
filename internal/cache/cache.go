@@ -419,6 +419,33 @@ func (c *Cache[T]) Get(ctx context.Context, key string, p Policy, load Loader[T]
 	return c.loadSync(ctx, key, p, load, prev)
 }
 
+// GetFresh answers from the in-process tier only, and only when it holds an
+// entry that is fresh under p (a positive entry younger than Soft, or a live
+// negative entry). It never loads, never reads the shared tier and never
+// starts a refresh; on ok=false the caller falls back to Get. It lets a
+// caller that fans out over several keys skip the fan-out (goroutines) when
+// every key is hot. A served entry is reported to the Observer as a hit.
+func (c *Cache[T]) GetFresh(key string, p Policy) (T, Meta, bool) {
+	var zero T
+	e, ok := c.mem.GetIfPresent(key)
+	if !ok {
+		return zero, Meta{}, false
+	}
+	age := max(0, time.Duration(c.clock.Now().UnixNano()-e.storedAt))
+	if e.negative {
+		if age < e.eff(p.Negative) {
+			c.obs.NegativeHit(SourceMemory)
+			return zero, Meta{Source: SourceMemory, Age: age, NotFound: true}, true
+		}
+		return zero, Meta{}, false
+	}
+	if age < e.eff(p.Soft) {
+		c.obs.Hit(SourceMemory)
+		return e.val, Meta{Source: SourceMemory, Age: age}, true
+	}
+	return zero, Meta{}, false
+}
+
 // serve answers from e when it is usable under p. done=false means the
 // caller must keep looking (entry past Hard, or an expired negative).
 func (c *Cache[T]) serve(ctx context.Context, key string, p Policy, load Loader[T], e *entry[T], now int64, src Source) (T, Meta, bool) {

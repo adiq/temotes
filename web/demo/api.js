@@ -4,7 +4,7 @@
 // Normalised view:
 //   {
 //     version: 'v1' | 'v2',
-//     channel: { id, login, displayName, avatar } | null,
+//     channel: { id, login, displayName, avatar, platform } | null,
 //     providers: [{ name, scope: 'channel'|'global', status, count }],
 //     emotes: [{ key, id, code, provider, scope, animated, zeroWidth, images }],
 //     requests: [{ url, status, ms, cached, rate }],
@@ -17,7 +17,8 @@
 // The normaliser and imagesByScale accept both.
 
 const V1_PROVIDERS = ['twitch', '7tv', 'bttv', 'ffz'];
-const FORMAT_RANK = { webp: 0, avif: 1, gif: 2, png: 3 };
+const FORMAT_RANK = { webp: 0, avif: 1, gif: 2, png: 3, unknown: 4 };
+const PLATFORM_NAMES = { twitch: 'Twitch', kick: 'Kick' };
 
 /** Responses cached for the session, keyed by URL (200 and 404 only). */
 const cache = new Map();
@@ -86,7 +87,7 @@ function errorMessage(body) {
   return typeof body === 'string' ? body.slice(0, 200) : '';
 }
 
-function toError(entry, version, channel) {
+function toError(entry, version, channel, platform = 'twitch') {
   const msg = errorMessage(entry.body);
   const problem = entry.contentType.includes('problem+json');
   if (entry.status === 404) {
@@ -96,7 +97,10 @@ function toError(entry, version, channel) {
         ? 'This server does not serve v2. Check the API base URL, or switch the API version to v1 in Settings.'
         : 'This server does not know that route. Check the API base URL in Settings.');
     }
-    return new ApiError('channel-not-found', `There is no Twitch channel called “${channel}”.`);
+    if (version === 'v2' && msg === 'unknown platform') {
+      return new ApiError('route-not-found', `This server does not serve ${PLATFORM_NAMES[platform] || platform} channels (Kick support is experimental and can be disabled).`);
+    }
+    return new ApiError('channel-not-found', `There is no ${PLATFORM_NAMES[platform] || platform} channel called “${channel}”.`);
   }
   if (entry.status === 429) {
     const wait = entry.rate?.retryAfter ?? entry.rate?.reset;
@@ -110,13 +114,18 @@ function toError(entry, version, channel) {
 
 // ---------- URL builders ----------
 
-export function urlsFor({ base, version, channel, providers, includeGlobal }) {
+/** v2 channel path: Twitch keeps the short form, other platforms are explicit. */
+function channelPath(platform, c) {
+  return platform && platform !== 'twitch' ? `channels/${encodeURIComponent(platform)}/${c}` : `channels/${c}`;
+}
+
+export function urlsFor({ base, version, platform, channel, providers, includeGlobal }) {
   const b = normaliseBase(base);
   const c = channel ? encodeURIComponent(channel) : '';
   const out = {};
   if (version === 'v2') {
     const p = providers.join(',');
-    if (c) out.channel = `${b}/v2/channels/${c}/emotes/${p}`;
+    if (c) out.channel = `${b}/v2/${channelPath(platform, c)}/emotes/${p}`;
     if (includeGlobal) out.global = `${b}/v2/global/emotes/${p}`;
   } else {
     const p = providers.join('.');
@@ -130,11 +139,11 @@ export function urlsFor({ base, version, channel, providers, includeGlobal }) {
 }
 
 /** URL that redirects to an emote image, or null when the API has none. */
-export function imageRouteFor({ base, version, channel }, emote, scale) {
+export function imageRouteFor({ base, version, platform, channel }, emote, scale) {
   const b = normaliseBase(base);
   const code = encodeURIComponent(emote.code);
   if (version === 'v2') {
-    const where = emote.scope === 'channel' ? `channels/${encodeURIComponent(channel)}` : 'global';
+    const where = emote.scope === 'channel' ? channelPath(platform, encodeURIComponent(channel)) : 'global';
     return `${b}/v2/${where}/emotes/${emote.provider}/${code}/image?scale=${scale}`;
   }
   if (emote.scope !== 'channel') return null; // v1 has no proxy for global emotes
@@ -187,7 +196,7 @@ function v2Emote(e, scope) {
 }
 
 function v2Channel(c) {
-  return c ? { id: String(c.id), login: c.login, displayName: c.display_name || c.login, avatar: c.avatar || null } : null;
+  return c ? { id: String(c.id), login: c.login, displayName: c.display_name || c.login, avatar: c.avatar || null, platform: c.platform || 'twitch' } : null;
 }
 
 function counted(providers, emotes, scope) {
@@ -200,8 +209,8 @@ function counted(providers, emotes, scope) {
 }
 
 /** Fetch everything the explorer needs for one state. Throws ApiError. */
-export async function loadView({ base, version, channel, providers, includeGlobal, signal }) {
-  const urls = urlsFor({ base, version, channel, providers, includeGlobal });
+export async function loadView({ base, version, platform, channel, providers, includeGlobal, signal }) {
+  const urls = urlsFor({ base, version, platform, channel, providers, includeGlobal });
   const keys = Object.keys(urls);
   const settled = await Promise.allSettled(keys.map((k) => getJSON(urls[k], signal)));
   const requests = [];
@@ -212,7 +221,7 @@ export async function loadView({ base, version, channel, providers, includeGloba
       const r = s.value;
       requests.push({ url: r.url, status: r.status, ms: r.ms, cached: r.cached, rate: r.rate });
       if (r.status === 200) got[keys[i]] = r.body;
-      else firstError ??= toError(r, version, channel);
+      else firstError ??= toError(r, version, channel, platform);
     } else {
       const err = s.reason;
       if (err?.name === 'AbortError') throw err;

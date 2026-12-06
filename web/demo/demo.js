@@ -1,15 +1,16 @@
-import { DEFAULT_API_BASE, DEFAULT_VERSION, PROVIDERS, PROVIDER_BY_ID } from '../assets/config.js';
+import { DEFAULT_API_BASE, DEFAULT_VERSION, PROVIDER_BY_ID, PLATFORM_BY_ID } from '../assets/config.js';
 import { copyText, toast, shellQuote } from '../assets/ui.js';
 import { loadView, urlsFor, imageRouteFor, imagesByScale, pickImage, normaliseBase } from './api.js';
 import { buildIndex, shadowedKeys, tokenize } from './chat.js';
 
 {
-  const CANON = PROVIDERS.map((p) => p.id);
-  const DEFAULTS = { channel: 'xqc', providers: CANON, global: true, size: 2, q: '', v: DEFAULT_VERSION, api: DEFAULT_API_BASE };
+  // Providers offered (in canonical order) and the default selection follow
+  // the platform; Kick is experimental and v2 only.
+  const canon = (platform) => PLATFORM_BY_ID[platform].providers;
+  const DEFAULTS = { platform: 'twitch', channel: 'xqc', global: true, size: 2, q: '', v: DEFAULT_VERSION, api: DEFAULT_API_BASE };
   const BATCH = 180;
   const MEDIA_PX = { 1: 32, 2: 56, 3: 84, 4: 112 };
   const USER_COLORS = ['#bf94ff', '#4fd3e6', '#ff6b81', '#8fdc6a', '#ffca5f', '#ff9e5e'];
-  const LOGIN_RE = /^[A-Za-z0-9_]{1,25}$/;
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -22,30 +23,35 @@ import { buildIndex, shadowedKeys, tokenize } from './chat.js';
     who: $('who'), dist: $('dist'), status: $('status'), grid: $('grid'), more: $('more'), empty: $('empty'),
     filter: $('filter'), count: $('result-count'), reqs: $('reqs'), rate: $('rate'), reqPanel: $('req-panel'),
     log: $('chat-log'), draft: $('chat-draft'), chatForm: $('chat-form'), msg: $('msg'), matches: $('matches'),
-    precedence: $('precedence'), dialog: $('details'),
+    precedence: $('precedence'), dialog: $('details'), prefix: $('channel-prefix'), hint: $('channel-hint'), kickNote: $('kick-note'),
   };
 
   // ---------- state <-> URL ----------
 
   function readState() {
     const q = new URLSearchParams(location.search);
-    const providers = (q.get('providers') || '').split(/[.,]/).map((s) => s.trim().toLowerCase()).filter((p, i, a) => CANON.includes(p) && a.indexOf(p) === i);
     const size = Number(q.get('size')?.replace('x', ''));
+    const v = q.get('v') === 'v2' ? 'v2' : q.get('v') === 'v1' ? 'v1' : DEFAULTS.v;
+    // v1 is Twitch-only.
+    const platform = v === 'v2' && PLATFORM_BY_ID[q.get('platform')] ? q.get('platform') : DEFAULTS.platform;
+    const providers = (q.get('providers') || '').split(/[.,]/).map((s) => s.trim().toLowerCase()).filter((p, i, a) => canon(platform).includes(p) && a.indexOf(p) === i);
     return {
+      platform,
       channel: q.has('channel') ? cleanChannel(q.get('channel')) : DEFAULTS.channel,
-      providers: q.has('providers') ? providers : [...DEFAULTS.providers],
+      providers: q.has('providers') ? providers : [...canon(platform)],
       global: q.has('global') ? !['0', 'false', 'no'].includes(q.get('global')) : DEFAULTS.global,
       size: [1, 2, 3, 4].includes(size) ? size : DEFAULTS.size,
       q: q.get('q') || '',
-      v: q.get('v') === 'v2' ? 'v2' : q.get('v') === 'v1' ? 'v1' : DEFAULTS.v,
+      v,
       api: q.get('api') ? normaliseBase(q.get('api')) : DEFAULTS.api,
     };
   }
 
   function writeState() {
     const q = new URLSearchParams();
+    if (state.platform !== DEFAULTS.platform) q.set('platform', state.platform);
     q.set('channel', state.channel);
-    if (state.providers.join() !== DEFAULTS.providers.join()) q.set('providers', state.providers.join(','));
+    if (state.providers.join() !== canon(state.platform).join()) q.set('providers', state.providers.join(','));
     if (state.global !== DEFAULTS.global) q.set('global', state.global ? '1' : '0');
     if (state.size !== DEFAULTS.size) q.set('size', `${state.size}x`);
     if (state.q) q.set('q', state.q);
@@ -55,10 +61,10 @@ import { buildIndex, shadowedKeys, tokenize } from './chat.js';
     if (next !== location.pathname + location.search) history.replaceState(null, '', next);
   }
 
-  /** Accept "xqc", "@xqc", "twitch.tv/xqc" or a full channel URL. */
+  /** Accept "xqc", "@xqc", "twitch.tv/xqc", "kick.com/xqc" or a full channel URL. */
   function cleanChannel(raw) {
     let s = String(raw || '').trim();
-    const m = s.match(/twitch\.tv\/(?:popout\/)?([^/?#\s]+)/i);
+    const m = s.match(/(?:twitch\.tv\/(?:popout\/)?|kick\.com\/)([^/?#\s]+)/i);
     if (m) s = m[1];
     return s.replace(/^@/, '');
   }
@@ -75,6 +81,18 @@ import { buildIndex, shadowedKeys, tokenize } from './chat.js';
   // ---------- controls ----------
 
   function syncControls() {
+    const pl = PLATFORM_BY_ID[state.platform];
+    for (const r of el.form.querySelectorAll('input[name=platform]')) {
+      r.checked = r.value === state.platform;
+      r.disabled = state.v === 'v1' && r.value !== DEFAULTS.platform; // v1 is Twitch-only
+    }
+    el.prefix.textContent = pl.host;
+    el.channel.placeholder = state.platform === 'kick' ? 'channel slug' : 'login or user id';
+    el.hint.textContent = state.platform === 'kick'
+      ? 'Kick channel slug. Leave empty for global emotes only.'
+      : `Login or numeric id. Leave empty for global emotes only.${state.v === 'v1' ? ' v1 is Twitch-only.' : ''}`;
+    el.kickNote.hidden = !pl.experimental;
+    for (const chip of el.form.querySelectorAll('#provider-chips .chip')) chip.hidden = !pl.providers.includes(chip.dataset.p);
     el.channel.value = state.channel;
     for (const cb of el.form.querySelectorAll('input[name=provider]')) cb.checked = state.providers.includes(cb.value);
     el.global.checked = state.global;
@@ -102,7 +120,12 @@ import { buildIndex, shadowedKeys, tokenize } from './chat.js';
   });
   el.form.addEventListener('change', (ev) => {
     const t = ev.target;
-    if (t.name === 'provider') {
+    if (t.name === 'platform') {
+      state.platform = t.value;
+      state.providers = [...canon(state.platform)];
+      syncControls();
+      load();
+    } else if (t.name === 'provider') {
       // keep the user's order; a newly enabled provider goes last (highest precedence)
       state.providers = t.checked ? [...state.providers.filter((p) => p !== t.value), t.value] : state.providers.filter((p) => p !== t.value);
       load();
@@ -116,6 +139,11 @@ import { buildIndex, shadowedKeys, tokenize } from './chat.js';
       renderChat();
     } else if (t.name === 'version') {
       state.v = t.value;
+      if (state.v === 'v1' && state.platform !== DEFAULTS.platform) {
+        state.platform = DEFAULTS.platform;
+        state.providers = [...canon(state.platform)];
+      }
+      syncControls();
       load();
     } else if (t.name === 'api') {
       applyBase();
@@ -176,8 +204,10 @@ import { buildIndex, shadowedKeys, tokenize } from './chat.js';
     inflight = ctl;
 
     let problem = null;
-    if (state.channel && !LOGIN_RE.test(state.channel)) {
-      problem = [`“${state.channel}” is not a valid Twitch login. Use letters, digits and underscores (up to 25), or a numeric user id.`, 'error'];
+    if (state.channel && !PLATFORM_BY_ID[state.platform].login.test(state.channel)) {
+      problem = [state.platform === 'kick'
+        ? `“${state.channel}” is not a valid Kick channel slug. Use letters, digits, hyphens and underscores (up to 40).`
+        : `“${state.channel}” is not a valid Twitch login. Use letters, digits and underscores (up to 25), or a numeric user id.`, 'error'];
     } else if (!state.providers.length) problem = ['Pick at least one provider.', 'info'];
     else if (!state.channel && !state.global) problem = ['Enter a channel, or switch on global emotes.', 'info'];
     if (problem) {
@@ -205,7 +235,7 @@ import { buildIndex, shadowedKeys, tokenize } from './chat.js';
   }
 
   function params() {
-    return { base: state.api, version: state.v, channel: state.channel, providers: state.providers, includeGlobal: state.global };
+    return { base: state.api, version: state.v, platform: state.platform, channel: state.channel, providers: state.providers, includeGlobal: state.global };
   }
 
   function fail(message, kind = 'error') {
@@ -402,7 +432,7 @@ import { buildIndex, shadowedKeys, tokenize } from './chat.js';
         </li>`;
       })
       .join('');
-    const route = sel ? imageRouteFor({ base: state.api, version: state.v, channel: view?.channel?.login || state.channel }, e, sel.scale) : null;
+    const route = sel ? imageRouteFor({ base: state.api, version: state.v, platform: state.platform, channel: view?.channel?.login || state.channel }, e, sel.scale) : null;
     const snippet = route ? `<img src="${route}" alt="${e.code}" height="28">` : '';
     $('d-route').innerHTML = route
       ? `<h3 class="d-sub">Embed through the API</h3><div class="code"><div class="code-label">HTML<button class="btn btn-sm" type="button" data-copy-text="${esc(snippet)}" data-label="Snippet copied">Copy</button></div><pre class="wrap-pre">${esc(snippet)}</pre></div>`

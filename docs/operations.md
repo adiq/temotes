@@ -102,7 +102,7 @@ scrape_configs:
 | `temotes_http_response_size_bytes` | histogram | `route` | Response body bytes as sent (after compression). |
 | `temotes_upstream_requests_total` | counter | `host`, `status` | Requests to upstream APIs; `status` is the HTTP code or `timeout`, `canceled`, `error`. Retries count separately. |
 | `temotes_upstream_request_duration_seconds` | histogram | `host` | Upstream latency. |
-| `temotes_cache_lookups_total` | counter | `cache`, `result` | Cache lookups. `cache` is `emote_sets` or `twitch_users`; `result` is `memory_hit`, `store_hit`, `miss`, `stale` or `negative`. |
+| `temotes_cache_lookups_total` | counter | `cache`, `result` | Cache lookups. `cache` is `emote_sets`, `twitch_users` or `channel_documents` (Kick channels, experimental); `result` is `memory_hit`, `store_hit`, `miss`, `stale` or `negative`. |
 | `temotes_cache_refreshes_total` | counter | `cache`, `result` | Background refreshes, `ok` or `fail`. |
 | `temotes_cache_load_duration_seconds` | histogram | `cache`, `result` | Time to load an entry from upstream, `ok` or `fail`. |
 | `temotes_build_info` | gauge | `version`, `revision`, `goversion` | Always 1. |
@@ -156,6 +156,14 @@ or `"unavailable"` (nothing cached) and the response carries
 `X-Temotes-Degraded: true`. v1 has no such field: it serves the stale emotes,
 or omits the provider's emotes when nothing is cached. Both versions send
 `max-age=5` on such responses so CDNs do not keep them.
+
+**Kick (experimental) fails, everything else works.** Kick is read from an
+undocumented website endpoint that may change, block automated clients or
+disappear. Look for `host="kick.com"` with status `403` or `error` (a
+challenge page that is not JSON) in `temotes_upstream_requests_total`. Only
+the `kick` provider and the `kick` platform are affected (known channels are
+served stale for up to `CACHE_STALE_IF_ERROR`); set `KICK_ENABLED=false` to
+remove Kick entirely.
 
 **Container reported unhealthy.** `docker inspect --format '{{json .State.Health}}' temotes`
 shows the output of `temotes healthcheck`. Two common causes: Redis/Valkey is

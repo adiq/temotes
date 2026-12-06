@@ -20,13 +20,14 @@ const (
 	SevenTV Provider = "7tv"
 	BTTV    Provider = "bttv"
 	FFZ     Provider = "ffz"
-	XYZ     Provider = "xyz" // new
+	Kick    Provider = "kick" // experimental
+	XYZ     Provider = "xyz"  // new
 )
 ```
 
 The string is public: it is what clients write in `{providers}` and what v2
 returns in `"provider"`. Use lower case letters and digits only; `.` and `,`
-separate providers in URLs, and `all` is reserved.
+separate providers in URLs, and `all` and `all-experimental` are reserved.
 
 ## 2. Implement `provider.Provider`
 
@@ -58,8 +59,11 @@ Rules every implementation must follow:
   `not_found`. Any other error is treated as a transient failure: stale data
   is served instead and nothing is cached.
 - **Validate the channel reference** before calling upstream. `ch.Platform`
-  is `emote.PlatformTwitch` and `ch.ID` a numeric Twitch user id; reject
-  anything else with `provider.ErrNotFound`, as `bttv` does.
+  is the channel's platform (`emote.PlatformTwitch`, or the experimental
+  `emote.PlatformKick`) and `ch.ID` its numeric user id there; `ch.Login` is an
+  optional login hint (the Kick slug). Reject platforms the upstream does not
+  know with `provider.ErrNotFound` (as `bttv` does) so v2 reports
+  `not_found` without a request; `seventv` shows how to map several platforms.
 - **Normalise images completely**: one `emote.Image` per rendition (scale 1-4,
   format, animated flag, absolute URL, width/height when known), ordered by
   scale, then format in the order webp, avif, gif, png, static before animated.
@@ -128,13 +132,15 @@ Providers are constructed and registered in `newProviders` in
 `cmd/temotes/serve.go`:
 
 ```go
-reg, err := provider.NewRegistry(
-	twitch.NewProvider(helix),
-	seventv.New(c, sevenOpts...),
-	bttv.New(c, bttvOpts...),
-	ffz.New(c, ffzOpts...),
-	xyz.New(c, xyzOpts...), // new
-)
+regs := []provider.Registration{
+	{Provider: twitch.NewProvider(helix)},
+	{Provider: seventv.New(c, sevenOpts...)},
+	{Provider: bttv.New(c, bttvOpts...)},
+	{Provider: ffz.New(c, ffzOpts...)},
+	{Provider: xyz.New(c, xyzOpts...)}, // new
+}
+// experimental providers (Kick) are appended after the stable ones
+reg, err := provider.NewRegistryOf(regs...)
 ```
 
 `serveHooks` in the same file lets the command's tests point each provider at
@@ -147,9 +153,33 @@ The registry order is the canonical order: it is the order of `all` and of
 responses keep their order. At most `service.MaxProviders` (8) providers can
 be registered.
 
-Also add the provider to `v2.DefaultProviders` in
-`internal/httpapi/v2/v2.go`, which lists the providers in the OpenAPI
-document generated without a running service.
+**Experimental providers.** A provider built on an unofficial or unstable
+upstream is registered with the `Experimental` attribute:
+
+```go
+regs = append(regs, provider.Registration{Provider: xyz.New(c, xyzOpts...), Experimental: true})
+reg, err := provider.NewRegistryOf(regs...)
+```
+
+The attribute is the only switch: `Registry.Stable()` (v2's `all`) leaves it
+out, `all-experimental` and `/v2/providers` (with `"experimental": true`)
+include it, and the pre-warmer skips it. No parser or handler changes are
+needed. Register experimental providers after the stable ones, give them a
+`*_ENABLED` setting, and label them experimental in the OpenAPI text and the
+docs (see Kick).
+
+**Providers that are also a platform's directory.** If the upstream returns a
+channel of a new platform together with its emotes in one document keyed by
+login (Kick), implement `provider.Directory` as well (`Platform`,
+`NormalizeLogin`, `Lookup`). The service then resolves that platform's
+channels (`/v2/channels/{platform}/...`) through a cached document and serves
+the provider's channel set from the same entry, so one upstream request
+answers both. Add the platform constant to `internal/emote` and to
+`v2.Platforms`.
+
+Also add the provider to `v2.DefaultProviders` (stable) or
+`v2.DefaultExperimental` in `internal/httpapi/v2/v2.go`, which list the
+providers in the OpenAPI document generated without a running service.
 
 ## 5. Regenerate the OpenAPI document and update the docs
 

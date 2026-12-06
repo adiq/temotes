@@ -38,10 +38,18 @@
   </div>
 
   <form class="controls" id="controls" autocomplete="off">
+    <fieldset class="field">
+      <legend>Platform</legend>
+      <div class="seg" id="platform-seg">
+        <label><input type="radio" name="platform" value="twitch"><span>Twitch</span></label>
+        <label><input type="radio" name="platform" value="kick"><span>Kick (experimental)</span></label>
+      </div>
+    </fieldset>
+
     <div class="field field-channel">
       <label for="channel">Channel</label>
       <div class="input-prefix">
-        <span aria-hidden="true">twitch.tv/</span>
+        <span aria-hidden="true" id="channel-prefix">twitch.tv/</span>
         <input id="channel" name="channel" type="text" inputmode="text" spellcheck="false" autocapitalize="none" placeholder="login or user id" aria-describedby="channel-hint">
       </div>
       <span class="hint" id="channel-hint">Login or numeric id. Leave empty for global emotes only.</span>
@@ -54,6 +62,7 @@
         <label class="chip" data-p="7tv"><input type="checkbox" name="provider" value="7tv"><span>7TV</span></label>
         <label class="chip" data-p="bttv"><input type="checkbox" name="provider" value="bttv"><span>BTTV</span></label>
         <label class="chip" data-p="ffz"><input type="checkbox" name="provider" value="ffz"><span>FFZ</span></label>
+        <label class="chip" data-p="kick" hidden><input type="checkbox" name="provider" value="kick"><span>Kick</span></label>
       </div>
     </fieldset>
 
@@ -91,6 +100,7 @@
     </details>
     <button type="submit" class="visually-hidden">Load emotes</button>
   </form>
+  <p class="experimental-note" id="kick-note" hidden><strong>Kick support is experimental.</strong> It relies on an undocumented Kick endpoint and may break or be removed without notice. Only Kick's own and 7TV emotes are available for Kick channels, and each Kick emote has a single image size.</p>
 
   <section class="summary" id="summary" aria-label="Result summary">
     <div class="who" id="who"></div>
@@ -156,7 +166,7 @@
   <div class="wrap">
     <span class="spacer">Emote images load from each provider's CDN. temotes is <a href="https://github.com/adiq/temotes">open source</a> under AGPL-3.0.</span>
     <a href="../reference/">API reference</a>
-    <span>Not affiliated with Twitch, 7TV, BetterTTV or FrankerFaceZ.</span>
+    <span>Not affiliated with Twitch, 7TV, BetterTTV, FrankerFaceZ or Kick.</span>
   </div>
 </footer>
 

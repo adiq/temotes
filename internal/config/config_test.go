@@ -61,6 +61,7 @@ func TestDefaults(t *testing.T) {
 		TwitchClientSecret: "csecret",
 		ProxyMaxAge:        86400 * time.Second,
 		FetcherTimeout:     10 * time.Second,
+		KickEnabled:        true,
 		RateLimit:          RateLimit{Enabled: true, Max: 10, Window: 10 * time.Second},
 		Redis:              Redis{KeyPrefix: "temotes:v2:"},
 		Cache: Cache{
@@ -122,7 +123,7 @@ func TestEnvExampleMatchesDefaults(t *testing.T) {
 		"CACHE_TTL_GLOBAL_EMOTES", "CACHE_TTL_CHANNEL_EMOTES", "CACHE_TTL_TWITCH_IDENTIFIERS",
 		"FETCHER_TIMEOUT", "REDIS_USERNAME", "REDIS_KEY_PREFIX", "CACHE_MEMORY_MB", "CACHE_STALE_IF_ERROR",
 		"CACHE_NEGATIVE_TTL", "CACHE_HARD_TTL_FACTOR", "METRICS_ADDR", "LOG_LEVEL", "LOG_FORMAT",
-		"TRUSTED_PROXIES", "CLIENT_IP_HEADER", "RATE_LIMIT_ENABLED", "SHUTDOWN_TIMEOUT", "PUBLIC_BASE_URL"} {
+		"TRUSTED_PROXIES", "CLIENT_IP_HEADER", "RATE_LIMIT_ENABLED", "SHUTDOWN_TIMEOUT", "PUBLIC_BASE_URL", "KICK_ENABLED"} {
 		if !names[k] {
 			t.Errorf("EnvExample is missing %s", k)
 		}
@@ -156,6 +157,7 @@ func TestOverrides(t *testing.T) {
 		"CLIENT_IP_HEADER", "x-real-ip",
 		"SHUTDOWN_TIMEOUT", "5",
 		"PUBLIC_BASE_URL", "https://temotes.example.com/",
+		"KICK_ENABLED", "false",
 	), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -172,7 +174,7 @@ func TestOverrides(t *testing.T) {
 		t.Errorf("cache: %+v", c.Cache)
 	}
 	if c.FetcherTimeout != 3*time.Second || c.MetricsAddr != "127.0.0.1:9090" || c.LogLevel != "debug" ||
-		c.LogFormat != "text" || c.ShutdownTimeout != 5*time.Second || c.PublicBaseURL != "https://temotes.example.com" {
+		c.LogFormat != "text" || c.ShutdownTimeout != 5*time.Second || c.PublicBaseURL != "https://temotes.example.com" || c.KickEnabled {
 		t.Errorf("misc: %v", c)
 	}
 	wantP := []netip.Prefix{
@@ -261,6 +263,7 @@ func TestErrorsAggregated(t *testing.T) {
 		"CACHE_HARD_TTL_FACTOR": "x",
 		"FETCHER_TIMEOUT":       "99999999999999999999",
 		"RATE_LIMIT_ENABLED":    "maybe",
+		"KICK_ENABLED":          "sometimes",
 		"LOG_LEVEL":             "verbose",
 		"LOG_FORMAT":            "xml",
 		"TRUSTED_PROXIES":       "10.0.0.0/8,not-a-cidr",
@@ -283,6 +286,7 @@ func TestErrorsAggregated(t *testing.T) {
 		`CACHE_HARD_TTL_FACTOR: "x"`,
 		`FETCHER_TIMEOUT: "99999999999999999999"`,
 		`RATE_LIMIT_ENABLED: "maybe"`,
+		`KICK_ENABLED: "sometimes"`,
 		`LOG_LEVEL: "verbose"`,
 		`LOG_FORMAT: "xml"`,
 		`TRUSTED_PROXIES: "not-a-cidr"`,

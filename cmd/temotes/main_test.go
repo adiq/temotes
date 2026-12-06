@@ -80,6 +80,7 @@ func start(t *testing.T, extra map[string]string) *server {
 		sevenTVURL: base + "/7tv/gql",
 		bttvURL:    base + "/bttv/3",
 		ffzURL:     base + "/ffz/v1",
+		kickURL:    base + "/kick",
 		ready:      func(p, m string) { addrs <- [2]string{p, m} },
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -194,6 +195,33 @@ func TestServeEndToEnd(t *testing.T) {
 				t.Fatalf("v2 list: %+v (%d emotes)", list.Providers, len(list.Emotes))
 			}
 
+			// Kick (experimental): one upstream request for the channel and
+			// its emotes, none when warm; Kick is not pre-warmed.
+			kickBefore := s.up.Hits(emote.Kick)
+			for range 2 {
+				resp, body = get(t, s.public+"/v2/channels/kick/xqc/emotes/kick,7tv")
+				var kl struct {
+					Channel   struct{ ID, Platform string } `json:"channel"`
+					Providers []struct {
+						Name, Status string
+						Count        int
+					} `json:"providers"`
+				}
+				if err := json.Unmarshal(body, &kl); err != nil || resp.StatusCode != 200 {
+					t.Fatalf("kick: %d %v %.200s", resp.StatusCode, err, body)
+				}
+				if kl.Channel.ID != "676" || kl.Channel.Platform != "kick" || len(kl.Providers) != 2 ||
+					kl.Providers[0].Status != "ok" || kl.Providers[0].Count != 25 || kl.Providers[1].Status != "ok" {
+					t.Fatalf("kick list: %+v", kl)
+				}
+			}
+			if n := s.up.Hits(emote.Kick) - kickBefore; n != 1 || kickBefore != 0 {
+				t.Fatalf("kick upstream requests: %d before, %d for the requests", kickBefore, n)
+			}
+			if resp, body := get(t, s.public+"/v2/providers"); !bytes.Contains(body, []byte(`{"name":"kick","experimental":true}`)) {
+				t.Fatalf("providers: %d %s", resp.StatusCode, body)
+			}
+
 			resp, body = get(t, s.public+"/v2/openapi.json")
 			if resp.StatusCode != 200 || !bytes.Contains(body, []byte(`"openapi"`)) {
 				t.Fatalf("openapi: %d", resp.StatusCode)
@@ -226,6 +254,24 @@ func TestServeEndToEnd(t *testing.T) {
 				t.Errorf("healthcheck after stop: %d", code)
 			}
 		})
+	}
+}
+
+// TestServeKickDisabled: KICK_ENABLED=false registers neither the Kick
+// provider nor the platform.
+func TestServeKickDisabled(t *testing.T) {
+	s := start(t, map[string]string{"KICK_ENABLED": "false"})
+	if resp, body := get(t, s.public+"/v2/providers"); resp.StatusCode != 200 || bytes.Contains(body, []byte("kick")) {
+		t.Fatalf("providers: %d %s", resp.StatusCode, body)
+	}
+	if resp, _ := get(t, s.public+"/v2/channels/kick/xqc"); resp.StatusCode != 404 {
+		t.Fatalf("kick channel: %d", resp.StatusCode)
+	}
+	if resp, _ := get(t, s.public+"/v2/global/emotes/kick"); resp.StatusCode != 400 {
+		t.Fatalf("kick provider: %d", resp.StatusCode)
+	}
+	if n := s.up.Hits(emote.Kick); n != 0 {
+		t.Fatalf("%d kick requests", n)
 	}
 }
 
@@ -366,8 +412,10 @@ func TestOpenAPICommand(t *testing.T) {
 	if !strings.HasPrefix(doc.OpenAPI, "3.") || len(doc.Servers) != 1 || doc.Servers[0].URL != "https://emotes.example" {
 		t.Fatalf("doc: %s %+v", doc.OpenAPI, doc.Servers)
 	}
-	if _, ok := doc.Paths["/v2/channels/{channel}/emotes/{providers}"]; !ok {
-		t.Fatalf("paths: %v", doc.Paths)
+	for _, p := range []string{"/v2/channels/{channel}/emotes/{providers}", "/v2/channels/{platform}/{channel}/emotes/{providers}"} {
+		if _, ok := doc.Paths[p]; !ok {
+			t.Fatalf("paths: %v", doc.Paths)
+		}
 	}
 
 	file := filepath.Join(t.TempDir(), "openapi.yaml")

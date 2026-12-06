@@ -19,6 +19,7 @@ import (
 	"github.com/adiq/temotes/internal/provider"
 	"github.com/adiq/temotes/internal/provider/bttv"
 	"github.com/adiq/temotes/internal/provider/ffz"
+	"github.com/adiq/temotes/internal/provider/kick"
 	"github.com/adiq/temotes/internal/provider/seventv"
 	"github.com/adiq/temotes/internal/provider/twitch"
 	"github.com/adiq/temotes/internal/service"
@@ -30,7 +31,7 @@ import (
 // serveHooks lets tests point the providers at fake upstreams and learn
 // the bound addresses. Zero values mean production behaviour.
 type serveHooks struct {
-	helixURL, tokenURL, sevenTVURL, bttvURL, ffzURL string
+	helixURL, tokenURL, sevenTVURL, bttvURL, ffzURL, kickURL string
 	// ready is called once both listeners are bound.
 	ready func(publicAddr, metricsAddr string)
 }
@@ -55,6 +56,8 @@ var hostLimits = map[string]int{
 	"7tv.io":               16,
 	"api.betterttv.net":    16,
 	"api.frankerfacez.com": 16,
+	// Kick (experimental) is an undocumented website endpoint: be gentle.
+	"kick.com": 2,
 }
 
 func serve(ctx context.Context, e env) int {
@@ -255,6 +258,7 @@ func newProviders(c *upstream.Client, cfg config.Config, hooks serveHooks) (*pro
 		sevenOpts []seventv.Option
 		bttvOpts  []bttv.Option
 		ffzOpts   []ffz.Option
+		kickOpts  []kick.Option
 	)
 	if hooks.sevenTVURL != "" {
 		sevenOpts = append(sevenOpts, seventv.WithEndpoint(hooks.sevenTVURL))
@@ -265,13 +269,21 @@ func newProviders(c *upstream.Client, cfg config.Config, hooks serveHooks) (*pro
 	if hooks.ffzURL != "" {
 		ffzOpts = append(ffzOpts, ffz.WithBaseURL(hooks.ffzURL))
 	}
-	// Registration order is the canonical order ("all").
-	reg, err := provider.NewRegistry(
-		twitch.NewProvider(helix),
-		seventv.New(c, sevenOpts...),
-		bttv.New(c, bttvOpts...),
-		ffz.New(c, ffzOpts...),
-	)
+	if hooks.kickURL != "" {
+		kickOpts = append(kickOpts, kick.WithBaseURL(hooks.kickURL))
+	}
+	// Registration order is the canonical order; "all" is the stable
+	// providers, experimental ones come last.
+	regs := []provider.Registration{
+		{Provider: twitch.NewProvider(helix)},
+		{Provider: seventv.New(c, sevenOpts...)},
+		{Provider: bttv.New(c, bttvOpts...)},
+		{Provider: ffz.New(c, ffzOpts...)},
+	}
+	if cfg.KickEnabled {
+		regs = append(regs, provider.Registration{Provider: kick.New(c, kickOpts...), Experimental: true})
+	}
+	reg, err := provider.NewRegistryOf(regs...)
 	if err != nil {
 		return nil, nil, err
 	}

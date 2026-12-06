@@ -36,9 +36,33 @@ const (
 // unavailable.
 const DegradedHeader = "X-Temotes-Degraded"
 
-// DefaultProviders is the canonical provider order used when no service is
-// given (OpenAPI generation).
+// DefaultProviders is the canonical order of the stable providers used when
+// no service is given (OpenAPI generation): the providers of "all".
 var DefaultProviders = []emote.Provider{emote.Twitch, emote.SevenTV, emote.BTTV, emote.FFZ}
+
+// DefaultExperimental are the experimental providers documented when no
+// service is given; they follow DefaultProviders in canonical order.
+var DefaultExperimental = []emote.Provider{emote.Kick}
+
+// Platforms are the streaming platforms documented when no service is given
+// (a service lists its own: Twitch plus every registered directory).
+var Platforms = []emote.Platform{emote.PlatformTwitch, emote.PlatformKick}
+
+// Provider-list keywords of {providers}.
+const (
+	// AllProviders is every stable provider in canonical order.
+	AllProviders = "all"
+	// AllExperimental is every provider, experimental ones included, in
+	// canonical order.
+	AllExperimental = "all-experimental"
+)
+
+// kickCaveat and experimentalNote label everything Kick-related in the
+// document.
+const (
+	kickCaveat       = "relies on an undocumented Kick endpoint; it may break or be removed without notice and is excluded from `all`"
+	experimentalNote = "Experimental: " + kickCaveat
+)
 
 // Deps are the v2 dependencies.
 type Deps struct {
@@ -54,19 +78,29 @@ type Deps struct {
 }
 
 type handler struct {
-	svc       *service.Service
-	rc        *service.ResponseCache
-	enc       service.EncoderID
-	hdr       apiutil.CacheHeaders
-	log       *slog.Logger
-	providers []emote.Provider
-	provBody  []byte
+	svc *service.Service
+	rc  *service.ResponseCache
+	enc service.EncoderID
+	hdr apiutil.CacheHeaders
+	log *slog.Logger
+	// providers is every provider in canonical order (all-experimental);
+	// stable those of "all".
+	providers    []emote.Provider
+	stable       []emote.Provider
+	experimental map[emote.Provider]bool
+	platforms    []emote.Platform
+	provBody     []byte
 }
 
 // Register adds the v2 routes and the OpenAPI document to mux and returns
 // the huma API.
 func Register(mux *http.ServeMux, d Deps) (huma.API, error) {
-	h := &handler{svc: d.Service, rc: d.Responses, hdr: d.Headers, log: d.Logger, providers: DefaultProviders}
+	h := &handler{svc: d.Service, rc: d.Responses, hdr: d.Headers, log: d.Logger,
+		providers: slices.Concat(DefaultProviders, DefaultExperimental), stable: DefaultProviders,
+		experimental: map[emote.Provider]bool{}, platforms: Platforms}
+	for _, p := range DefaultExperimental {
+		h.experimental[p] = true
+	}
 	if h.log == nil {
 		h.log = slog.New(slog.DiscardHandler)
 	}
@@ -79,9 +113,16 @@ func Register(mux *http.ServeMux, d Deps) (huma.API, error) {
 			return nil, errors.New("v2: Responses is required")
 		}
 		h.enc = enc
-		h.providers = h.svc.Registry().Names()
+		reg := h.svc.Registry()
+		h.providers, h.stable, h.platforms = reg.Names(), reg.Stable(), h.svc.Platforms()
+		h.experimental = map[emote.Provider]bool{}
+		for _, p := range h.providers {
+			if reg.Experimental(p) {
+				h.experimental[p] = true
+			}
+		}
 	}
-	h.provBody = providerListBody(h.providers)
+	h.provBody = providerListBody(h.providers, h.experimental)
 
 	api := humago.New(mux, newConfig(d))
 	api.UseMiddleware(cacheControlMiddleware)
@@ -109,9 +150,15 @@ func newConfig(d Deps) huma.Config {
 		version = "dev"
 	}
 	cfg := huma.DefaultConfig("temotes API", version)
-	cfg.Info.Description = "Aggregated Twitch chat emotes from Twitch, 7TV, BetterTTV and FrankerFaceZ.\n\n" +
+	cfg.Info.Description = "Aggregated chat emotes: for Twitch channels from Twitch, 7TV, BetterTTV and FrankerFaceZ, " +
+		"and (experimental) for Kick channels from Kick and 7TV.\n\n" +
 		"Emote lists report a per-provider status; a failing provider never fails a request. " +
-		"Boolean fields are omitted when false. Errors are RFC 9457 problem+json documents."
+		"Boolean fields are omitted when false. Errors are RFC 9457 problem+json documents.\n\n" +
+		"**Kick (experimental).** Kick channels are served under the `kick` platform (`/v2/channels/kick/{slug}`, `/v2/channels/kick/{slug}/emotes/{providers}`) " +
+		"and Kick's own emotes as the `kick` provider. " + experimentalNote + ". Use `all-experimental` or name `kick` explicitly. " +
+		"Only 7TV and Kick's own emotes are available for Kick channels (twitch, bttv and ffz report `not_found`; " +
+		"`kick` reports `not_found` for Twitch channels). Kick emotes have a single image size (scale 1, format `unknown`, no dimensions). " +
+		"A server may disable Kick; `/v2/providers` lists what it serves."
 	// No $schema links in bodies and no lazily built (racy) spec routes:
 	// the document is generated once and served by serveDocument.
 	cfg.CreateHooks = nil
@@ -192,14 +239,17 @@ type ListFilters struct {
 	Scales   []int    `query:"scales" enum:"1,2,3,4" doc:"Keep only these scales (comma-separated); emotes left without an image are omitted. Default: every scale."`
 }
 
-const providersDoc = "Providers, comma- or dot-separated (e.g. `7tv,bttv`), or `all` for every provider in canonical order. Case-insensitive; duplicates are rejected."
+const providersDoc = "Providers, comma- or dot-separated (e.g. `7tv,bttv`); `all` for every stable provider in canonical order (twitch, 7tv, bttv, ffz); " +
+	"`all-experimental` for those plus every experimental provider (currently `kick`). `all` and `all-experimental` cannot be combined with other names. " +
+	"Case-insensitive; duplicates are rejected. `kick` and `all-experimental` are experimental: Kick support " + kickCaveat + "."
 
 // selectionDoc describes the image selection of the list routes.
 const selectionDoc = "\n\n" +
 	"**Images.** By default each emote lists one format and at most one image per scale:\n\n" +
 	"- *Animation*: the animated rendition when the emote has one, else the static one (`animated=false`: static only).\n" +
 	"- *Format*: the provider default, i.e. the format of the emote's first image (in the documented image order: scale, then webp, avif, gif, png, static before animated) " +
-	"with the wanted animation state. Today: 7TV webp; BetterTTV its only format; FrankerFaceZ png, or webp for animated emotes; Twitch png, or gif for animated emotes.\n" +
+	"with the wanted animation state. Today: 7TV webp; BetterTTV its only format; FrankerFaceZ png, or webp for animated emotes; Twitch png, or gif for animated emotes; " +
+	"Kick (experimental) its single image, format `unknown` (Kick does not report formats).\n" +
 	"- `formats` is an ordered preference: each emote gets the first listed format it has, else its provider default. " +
 	"The chosen format wins over the animation preference: within it the wanted animation state is used when available, else whatever the format has " +
 	"(e.g. `formats=png` on an animated Twitch emote returns the static png).\n" +
@@ -221,21 +271,27 @@ type channelListInput struct {
 	ListFilters
 }
 
-// Platforms are the streaming platforms of the channel route, in the order
-// documented.
-var Platforms = []emote.Platform{emote.PlatformTwitch}
+// platformDoc documents {platform}. It is validated by the handlers (an
+// unknown platform is a 404, not a 422); its enum is added to the document
+// in register.
+const platformDoc = "Streaming platform: `twitch`, or `kick` (" + experimentalNote + ")"
 
 type channelInput struct {
-	// Platform is validated by the handler (an unknown platform is a 404,
-	// not a 422); its enum is added to the document in register.
-	Platform string `path:"platform" doc:"Streaming platform."`
-	Channel  string `path:"channel" doc:"Login or numeric user id on the platform." example:"adiq"`
+	Platform string `path:"platform" doc:"Streaming platform: twitch, or kick (experimental)."`
+	Channel  string `path:"channel" doc:"On twitch: login or numeric user id. On kick: the channel slug (lower-cased; 1-40 of a-z, 0-9, _ and -)." example:"adiq"`
+}
+
+type platformListInput struct {
+	Platform  string `path:"platform" doc:"Streaming platform: twitch, or kick (experimental)." example:"twitch"`
+	Channel   string `path:"channel" doc:"On twitch: login or numeric user id. On kick: the channel slug (lower-cased; 1-40 of a-z, 0-9, _ and -)." example:"adiq"`
+	Providers string `path:"providers" doc:"Providers, comma- or dot-separated, all or all-experimental." example:"7tv,bttv"`
+	ListFilters
 }
 
 // ImageQuery are the optional query parameters of the image routes.
 type ImageQuery struct {
 	Scale    int    `query:"scale" minimum:"1" maximum:"4" doc:"Scale to return (1-4). Default: the largest available."`
-	Format   string `query:"format" enum:"webp,avif,gif,png" doc:"Format to return (404 when the emote does not have it). Default: the provider default, i.e. the format of the emote's first rendition with the wanted animation state."`
+	Format   string `query:"format" enum:"webp,avif,gif,png" doc:"Format to return (404 when the emote does not have it). Default: the provider default, i.e. the format of the emote's first rendition with the wanted animation state. Kick images (experimental) have format unknown and are returned only without this parameter."`
 	Theme    string `query:"theme" enum:"light,dark" default:"dark" doc:"Preferred background for Twitch images (an emote lacking it keeps the theme it has)."`
 	Animated bool   `query:"animated" default:"true" doc:"true: the animated rendition when the emote has one; false: a static rendition only."`
 }
@@ -248,6 +304,14 @@ type globalImageInput struct {
 
 type channelImageInput struct {
 	Channel   string `path:"channel" doc:"Twitch login or numeric user id." example:"adiq"`
+	Providers string `path:"providers" doc:"Providers to search, in order." example:"all"`
+	Code      string `path:"code" doc:"Emote code (case-sensitive, URL-encoded)." example:"Bedge"`
+	ImageQuery
+}
+
+type platformImageInput struct {
+	Platform  string `path:"platform" doc:"Streaming platform: twitch, or kick (experimental)." example:"twitch"`
+	Channel   string `path:"channel" doc:"On twitch: login or numeric user id. On kick: the channel slug (lower-cased; 1-40 of a-z, 0-9, _ and -)." example:"adiq"`
 	Providers string `path:"providers" doc:"Providers to search, in order." example:"all"`
 	Code      string `path:"code" doc:"Emote code (case-sensitive, URL-encoded)." example:"Bedge"`
 	ImageQuery
@@ -281,6 +345,15 @@ func (h *handler) register(api huma.API) {
 					ps.Enum = names
 				}
 			}
+		}
+	}
+	platforms := make([]any, len(h.platforms))
+	for i, p := range h.platforms {
+		platforms[i] = string(p)
+	}
+	if s := reg.Map()["Channel"]; s != nil {
+		if ps := s.Properties["platform"]; ps != nil {
+			ps.Enum = platforms
 		}
 	}
 
@@ -324,37 +397,35 @@ func (h *handler) register(api huma.API) {
 		Method:      http.MethodGet,
 		Path:        "/v2/channels/{channel}/emotes/{providers}",
 		Summary:     "List channel emotes",
-		Description: "Emotes active in a channel. " + providersDoc + selectionDoc,
+		Description: "Emotes active in a Twitch channel (the same as `/v2/channels/twitch/{channel}/emotes/{providers}`). " + providersDoc + selectionDoc,
 		Tags:        []string{"Emotes"},
 		Errors:      []int{http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusServiceUnavailable},
 		Responses:   jsonResp("Emote list.", listSchema, true),
 	}, h.channelEmotes)
 
 	huma.Register(api, huma.Operation{
+		OperationID: "list-platform-channel-emotes",
+		Method:      http.MethodGet,
+		Path:        "/v2/channels/{platform}/{channel}/emotes/{providers}",
+		Summary:     "List channel emotes on a platform",
+		Description: "Emotes active in a channel of a streaming platform. On `twitch` this is the same as `/v2/channels/{channel}/emotes/{providers}` (identical responses). " +
+			"On `kick` (" + experimentalNote + ") only `7tv` and `kick` can have emotes; the other providers report `not_found`. Kick emotes have a single image size (scale 1, format `unknown`). An unknown platform is a 404. " +
+			providersDoc + selectionDoc,
+		Tags:      []string{"Emotes"},
+		Errors:    []int{http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusServiceUnavailable},
+		Responses: jsonResp("Emote list.", listSchema, true),
+	}, h.platformEmotes)
+
+	huma.Register(api, huma.Operation{
 		OperationID: "get-channel",
 		Method:      http.MethodGet,
 		Path:        "/v2/channels/{platform}/{channel}",
 		Summary:     "Resolve a channel",
-		Description: "Looks a channel up on a streaming platform by login or numeric id. Only `twitch` is supported; an unknown platform is a 404.",
+		Description: "Looks a channel up on a streaming platform: on `twitch` by login or numeric id; on `kick` by channel slug (" + experimentalNote + "). An unknown platform is a 404.",
 		Tags:        []string{"Channels"},
 		Errors:      []int{http.StatusNotFound, http.StatusServiceUnavailable},
 		Responses:   jsonResp("The channel.", chanSchema, false),
 	}, h.channel)
-	// Document {platform} as an enum without letting huma validate it (an
-	// unknown platform is a 404 from the handler, not a 422): the
-	// documented parameter gets its own copy of the schema.
-	if pi := api.OpenAPI().Paths["/v2/channels/{platform}/{channel}"]; pi != nil && pi.Get != nil {
-		for _, prm := range pi.Get.Parameters {
-			if prm.Name == "platform" && prm.Schema != nil {
-				sc := *prm.Schema
-				sc.Enum = make([]any, len(Platforms))
-				for i, p := range Platforms {
-					sc.Enum[i] = string(p)
-				}
-				prm.Schema = &sc
-			}
-		}
-	}
 
 	imageDesc := "Redirects (307) to the best matching image of the first provider, in the given order, that has an emote with this exact code."
 	huma.Register(api, huma.Operation{
@@ -373,16 +444,45 @@ func (h *handler) register(api huma.API) {
 		Method:        http.MethodGet,
 		Path:          "/v2/channels/{channel}/emotes/{providers}/{code}/image",
 		Summary:       "Redirect to a channel emote image",
-		Description:   imageDesc,
+		Description:   imageDesc + " The channel is a Twitch channel (the same as `/v2/channels/twitch/{channel}/emotes/{providers}/{code}/image`).",
 		Tags:          []string{"Emotes"},
 		DefaultStatus: http.StatusTemporaryRedirect,
 		Errors:        []int{http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusServiceUnavailable},
 	}, h.channelImage)
+
+	huma.Register(api, huma.Operation{
+		OperationID: "get-platform-channel-emote-image",
+		Method:      http.MethodGet,
+		Path:        "/v2/channels/{platform}/{channel}/emotes/{providers}/{code}/image",
+		Summary:     "Redirect to a channel emote image on a platform",
+		Description: imageDesc + " On `twitch` this is the same as `/v2/channels/{channel}/emotes/{providers}/{code}/image`. " +
+			"On `kick` (" + experimentalNote + ") a Kick emote has one image (scale 1, format `unknown`): asking for another scale or any `format` is a 404.",
+		Tags:          []string{"Emotes"},
+		DefaultStatus: http.StatusTemporaryRedirect,
+		Errors:        []int{http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusServiceUnavailable},
+	}, h.platformImage)
+
+	// Document {platform} as an enum without letting huma validate it (an
+	// unknown platform is a 404 from the handler, not a 422): each
+	// documented parameter gets its own copy of the schema.
+	for path, pi := range api.OpenAPI().Paths {
+		if pi.Get == nil || !strings.HasPrefix(path, "/v2/channels/{platform}/") {
+			continue
+		}
+		for _, prm := range pi.Get.Parameters {
+			if prm.Name == "platform" && prm.Schema != nil {
+				sc := *prm.Schema
+				sc.Enum = platforms
+				prm.Schema = &sc
+				prm.Description = platformDoc
+			}
+		}
+	}
 }
 
 // ---- handlers ------------------------------------------------------------------------
 
-func providerListBody(ps []emote.Provider) []byte {
+func providerListBody(ps []emote.Provider, experimental map[emote.Provider]bool) []byte {
 	b := []byte(`{"providers":[`)
 	for i, p := range ps {
 		if i > 0 {
@@ -390,6 +490,9 @@ func providerListBody(ps []emote.Provider) []byte {
 		}
 		b = append(b, `{"name":`...)
 		b = apiutil.AppendString(b, string(p))
+		if experimental[p] {
+			b = append(b, `,"experimental":true`...)
+		}
 		b = append(b, '}')
 	}
 	return append(b, "]}"...)
@@ -417,18 +520,44 @@ func (h *handler) channelEmotes(ctx context.Context, in *channelListInput) (*raw
 	if err != nil {
 		return nil, err
 	}
-	u, err := h.resolve(ctx, in.Channel)
+	u, err := h.resolve(ctx, emote.PlatformTwitch, in.Channel)
 	if err != nil {
 		return nil, err
 	}
 	return h.list(ctx, service.ChannelScope(u.Ref()), &u, in.Providers, f)
 }
 
-func (h *handler) channel(ctx context.Context, in *channelInput) (*rawOutput, error) {
-	if !slices.Contains(Platforms, emote.Platform(in.Platform)) {
-		return nil, huma.Error404NotFound("unknown platform", &huma.ErrorDetail{Location: "path.platform", Value: in.Platform})
+func (h *handler) platformEmotes(ctx context.Context, in *platformListInput) (*rawOutput, error) {
+	f, err := parseFilters(&in.ListFilters)
+	if err != nil {
+		return nil, err
 	}
-	u, err := h.resolve(ctx, in.Channel)
+	pl, err := h.platform(in.Platform)
+	if err != nil {
+		return nil, err
+	}
+	u, err := h.resolve(ctx, pl, in.Channel)
+	if err != nil {
+		return nil, err
+	}
+	return h.list(ctx, service.ChannelScope(u.Ref()), &u, in.Providers, f)
+}
+
+// platform validates {platform}: an unknown (or disabled) platform is a 404.
+func (h *handler) platform(raw string) (emote.Platform, error) {
+	p := emote.Platform(raw)
+	if !slices.Contains(h.platforms, p) {
+		return "", huma.Error404NotFound("unknown platform", &huma.ErrorDetail{Location: "path.platform", Value: raw})
+	}
+	return p, nil
+}
+
+func (h *handler) channel(ctx context.Context, in *channelInput) (*rawOutput, error) {
+	pl, err := h.platform(in.Platform)
+	if err != nil {
+		return nil, err
+	}
+	u, err := h.resolve(ctx, pl, in.Channel)
 	if err != nil {
 		return nil, err
 	}
@@ -440,8 +569,8 @@ func (h *handler) channel(ctx context.Context, in *channelInput) (*rawOutput, er
 	}}, nil
 }
 
-func (h *handler) resolve(ctx context.Context, channel string) (service.User, error) {
-	u, err := h.svc.ResolveChannel(ctx, channel)
+func (h *handler) resolve(ctx context.Context, platform emote.Platform, channel string) (service.User, error) {
+	u, err := h.svc.ResolveOn(ctx, platform, channel)
 	switch {
 	case err == nil:
 		return u, nil
@@ -452,7 +581,7 @@ func (h *handler) resolve(ctx context.Context, channel string) (service.User, er
 	case ctx.Err() != nil:
 		return u, ctx.Err()
 	default:
-		h.log.WarnContext(ctx, "v2: channel resolution failed", "err", err)
+		h.log.WarnContext(ctx, "v2: channel resolution failed", "platform", string(platform), "err", err)
 		return u, huma.Error503ServiceUnavailable("channel lookup is temporarily unavailable")
 	}
 }
@@ -553,7 +682,19 @@ func (h *handler) globalImage(ctx context.Context, in *globalImageInput) (*redir
 }
 
 func (h *handler) channelImage(ctx context.Context, in *channelImageInput) (*redirectOutput, error) {
-	u, err := h.resolve(ctx, in.Channel)
+	u, err := h.resolve(ctx, emote.PlatformTwitch, in.Channel)
+	if err != nil {
+		return nil, err
+	}
+	return h.image(ctx, service.ChannelScope(u.Ref()), in.Providers, in.Code, &in.ImageQuery)
+}
+
+func (h *handler) platformImage(ctx context.Context, in *platformImageInput) (*redirectOutput, error) {
+	pl, err := h.platform(in.Platform)
+	if err != nil {
+		return nil, err
+	}
+	u, err := h.resolve(ctx, pl, in.Channel)
 	if err != nil {
 		return nil, err
 	}
@@ -592,13 +733,18 @@ func (h *handler) image(ctx context.Context, scope service.Scope, rawProviders, 
 }
 
 // parseProviders parses {providers}: names separated by commas or dots
-// (case-insensitive), or "all".
+// (case-insensitive), or "all" (the stable providers), or
+// "all-experimental" (every provider). The keywords stand alone.
 func (h *handler) parseProviders(raw string) (out [service.MaxProviders]emote.Provider, n int, err error) {
 	bad := func(msg string) error {
 		return huma.Error400BadRequest("invalid providers", &huma.ErrorDetail{Location: "path.providers", Message: msg, Value: raw})
 	}
 	s := strings.ToLower(raw)
-	if s == "all" {
+	switch s {
+	case AllProviders:
+		n = copy(out[:], h.stable)
+		return out, n, nil
+	case AllExperimental:
 		n = copy(out[:], h.providers)
 		return out, n, nil
 	}
@@ -611,8 +757,8 @@ func (h *handler) parseProviders(raw string) (out [service.MaxProviders]emote.Pr
 		switch {
 		case seg == "":
 			return out, 0, bad("empty provider name")
-		case seg == "all":
-			return out, 0, bad("all cannot be combined with other providers")
+		case seg == AllProviders || seg == AllExperimental:
+			return out, 0, bad(seg + " cannot be combined with other providers")
 		}
 		p, ok := h.lookup(seg)
 		if !ok {

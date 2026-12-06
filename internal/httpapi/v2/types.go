@@ -8,7 +8,7 @@ package v2
 // Image is one directly fetchable rendition of an emote.
 type Image struct {
 	Scale    int    `json:"scale" enum:"1,2,3,4" doc:"Nominal size multiplier. Twitch's largest size (3.0, 112px) is reported as 4."`
-	Format   string `json:"format" enum:"webp,avif,gif,png" doc:"Image container format."`
+	Format   string `json:"format" enum:"webp,avif,gif,png,unknown" doc:"Image container format. unknown: the provider does not report it (Kick, experimental); the image response's Content-Type is authoritative."`
 	Animated bool   `json:"animated,omitempty" doc:"Whether this rendition is animated; omitted when false."`
 	Theme    string `json:"theme,omitempty" enum:"light,dark" doc:"Background the rendition is designed for. Present on Twitch images only."`
 	URL      string `json:"url" format:"uri" doc:"Image URL on the provider's CDN."`
@@ -23,7 +23,7 @@ type Emote struct {
 	Provider  string  `json:"provider" doc:"Provider the emote comes from."`
 	Animated  bool    `json:"animated,omitempty" doc:"Whether the emote is animated; omitted when false. A property of the emote, independent of the image selection."`
 	ZeroWidth bool    `json:"zero_width,omitempty" doc:"Whether clients overlay the emote on the previous one; omitted when false."`
-	Images    []Image `json:"images" doc:"The selected renditions (by default one format, at most one image per scale), ordered by scale, then format (webp, avif, gif, png), static before animated."`
+	Images    []Image `json:"images" doc:"The selected renditions (by default one format, at most one image per scale), ordered by scale, then format (webp, avif, gif, png, unknown), static before animated. Kick emotes (experimental) have exactly one image: scale 1, format unknown, no dimensions."`
 }
 
 // ProviderStatus reports one provider's contribution to a list.
@@ -36,10 +36,10 @@ type ProviderStatus struct {
 // Channel is a resolved channel.
 type Channel struct {
 	ID          string `json:"id" doc:"Platform user id." example:"717013"`
-	Login       string `json:"login" doc:"Login name (lower case)." example:"adiq"`
+	Login       string `json:"login" doc:"Login name (lower case); the channel slug on Kick." example:"adiq"`
 	DisplayName string `json:"display_name" doc:"Display name." example:"adiQ"`
 	Avatar      string `json:"avatar" doc:"Profile image URL."`
-	Platform    string `json:"platform" enum:"twitch" doc:"Streaming platform."`
+	Platform    string `json:"platform" enum:"twitch,kick" doc:"Streaming platform (kick is experimental)."`
 }
 
 // EmoteList is the body of the emote list routes.
@@ -52,9 +52,11 @@ type EmoteList struct {
 // ProviderInfo names a provider.
 type ProviderInfo struct {
 	Name string `json:"name" doc:"Provider name as used in {providers}."`
+	// Experimental is set for providers outside "all".
+	Experimental bool `json:"experimental,omitempty" doc:"Present (true) for experimental providers: they are excluded from all and served only when named or with all-experimental. kick: Experimental: relies on an undocumented Kick endpoint; it may break or be removed without notice."`
 }
 
 // ProviderList is the body of /v2/providers.
 type ProviderList struct {
-	Providers []ProviderInfo `json:"providers" doc:"Providers in canonical order (the order of \"all\")."`
+	Providers []ProviderInfo `json:"providers" doc:"Providers in canonical order (the order of \"all-experimental\"; \"all\" is the same without the experimental ones)."`
 }

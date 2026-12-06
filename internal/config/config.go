@@ -48,6 +48,9 @@ type Config struct {
 	ProxyMaxAge time.Duration
 	// FetcherTimeout is the per-upstream-request timeout (FETCHER_TIMEOUT).
 	FetcherTimeout time.Duration
+	// KickEnabled registers the EXPERIMENTAL Kick platform and provider in
+	// v2 (KICK_ENABLED, default true). When false they do not exist at all.
+	KickEnabled bool
 
 	RateLimit RateLimit
 	Redis     Redis
@@ -172,6 +175,7 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 
 	c.ProxyMaxAge = l.seconds("PROXY_MAX_AGE", DefaultProxyMaxAge, 0)
 	c.FetcherTimeout = l.seconds("FETCHER_TIMEOUT", DefaultFetcherTimeout, 1)
+	c.KickEnabled = l.boolean("KICK_ENABLED", true)
 
 	c.RateLimit.Enabled = l.boolean("RATE_LIMIT_ENABLED", true)
 	c.RateLimit.Max = l.integer("RATE_LIMIT_MAX", DefaultRateLimitMax, 1, math.MaxInt32)
@@ -261,6 +265,7 @@ func (c Config) Redacted() map[string]any {
 		"twitch_client_secret":         secret(c.TwitchClientSecret),
 		"proxy_max_age":                c.ProxyMaxAge.String(),
 		"fetcher_timeout":              c.FetcherTimeout.String(),
+		"kick_enabled":                 c.KickEnabled,
 		"rate_limit_enabled":           c.RateLimit.Enabled,
 		"rate_limit_max":               c.RateLimit.Max,
 		"rate_limit_window":            c.RateLimit.Window.String(),

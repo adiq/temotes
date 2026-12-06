@@ -26,6 +26,10 @@ TWITCH_CLIENT_SECRET=
 FETCHER_TIMEOUT=10
 # Cache-Control max-age of the emote proxy endpoint.
 PROXY_MAX_AGE=86400
+# EXPERIMENTAL Kick support in v2 (platform "kick", provider "kick"). It
+# relies on an undocumented Kick website endpoint that may break or be
+# removed without notice. false = Kick is not registered at all.
+KICK_ENABLED=true
 
 # --- Rate limiting (per client IP, fixed window) ----------------------------
 RATE_LIMIT_ENABLED=true

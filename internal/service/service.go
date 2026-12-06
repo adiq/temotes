@@ -7,7 +7,10 @@
 // channel), keyed "set:<provider>:global" or
 // "set:<provider>:<platform>:<channel id>". A cached Set carries the
 // normalised emotes plus, per registered encoder, the pre-encoded JSON array
-// elements, a content hash and a code index, all built once per load.
+// elements, a content hash and a code index, all built once per load. The
+// one exception is the set of a directory provider (Kick) for a channel of
+// its own platform: it lives in that channel's cached directory document
+// (see channels.go), next to the channel itself.
 package service
 
 import (
@@ -136,7 +139,8 @@ type Options struct {
 	Registry *provider.Registry
 	// Resolve looks a Twitch user up by login or numeric id; it returns
 	// provider.ErrNotFound (possibly wrapped) for unknown users. Required
-	// for ResolveChannel.
+	// for ResolveChannel. Other platforms are resolved through the
+	// registry's directory providers (provider.Directory).
 	Resolve func(ctx context.Context, loginOrID string) (User, error)
 	// Encoders are the fragment encoders, typically one per API version.
 	Encoders []Encoder
@@ -169,6 +173,10 @@ type Service struct {
 	sets    *cache.Cache[*Set]
 	byLogin *cache.Cache[User]
 	byID    *cache.Cache[User]
+	// docs holds directory documents (nil without directories).
+	docs      *cache.Cache[*channelDoc]
+	dirs      map[emote.Platform]provider.Directory
+	platforms []emote.Platform
 
 	globalPolicy  cache.Policy
 	channelPolicy cache.Policy
@@ -183,8 +191,9 @@ type Service struct {
 
 // Cache names used in logs and metrics.
 const (
-	CacheSets  = "emote_sets"
-	CacheUsers = "twitch_users"
+	CacheSets     = "emote_sets"
+	CacheUsers    = "twitch_users"
+	CacheChannels = "channel_documents"
 )
 
 // New builds a Service.
@@ -226,6 +235,18 @@ func New(o Options) (*Service, error) {
 	for _, p := range o.Registry.Names() {
 		s.globalKeys[p] = "set:" + string(p) + ":global"
 	}
+	s.platforms = []emote.Platform{emote.PlatformTwitch}
+	for _, d := range o.Registry.Directories() {
+		pl := d.Platform()
+		if pl == "" || pl == emote.PlatformTwitch || s.dirs[pl] != nil {
+			return nil, fmt.Errorf("service: directory %q: platform %q is invalid or taken", d.Name(), pl)
+		}
+		if s.dirs == nil {
+			s.dirs = map[emote.Platform]provider.Directory{}
+		}
+		s.dirs[pl] = d
+		s.platforms = append(s.platforms, pl)
+	}
 
 	c := o.Cache
 	s.globalPolicy = policy(c, c.TTLGlobalEmotes)
@@ -235,6 +256,13 @@ func New(o Options) (*Service, error) {
 	mem := uint64(max(c.MemoryBytes, 16<<20))
 	isNotFound := func(err error) bool { return errors.Is(err, provider.ErrNotFound) }
 
+	// Memory budget: sets 7/8, users 1/16 each; directory documents, when
+	// any are registered, take 1/16 from the sets.
+	setsMem := mem * 7 / 8
+	if len(s.dirs) > 0 {
+		setsMem = mem * 13 / 16
+	}
+
 	var err error
 	s.sets, err = cache.New(cache.Options[*Set]{
 		Name:            CacheSets,
@@ -243,7 +271,7 @@ func New(o Options) (*Service, error) {
 		LoadTimeout:     o.LoadTimeout,
 		Store:           o.Store,
 		Codec:           setCodec{encoders: s.encoders},
-		MemoryBytes:     mem * 7 / 8,
+		MemoryBytes:     setsMem,
 		Weigh:           func(st *Set) uint32 { return st.weight },
 		IsNotFound:      isNotFound,
 		Clock:           o.Clock,
@@ -279,6 +307,29 @@ func New(o Options) (*Service, error) {
 		_ = s.byLogin.Close()
 		return nil, err
 	}
+	if len(s.dirs) > 0 {
+		s.docs, err = cache.New(cache.Options[*channelDoc]{
+			Name:            CacheChannels,
+			JitterFraction:  o.JitterFraction,
+			FailureCooldown: o.FailureCooldown,
+			LoadTimeout:     o.LoadTimeout,
+			Store:           o.Store,
+			Namespace:       "channel:",
+			Codec:           docCodec{sets: setCodec{encoders: s.encoders}},
+			MemoryBytes:     mem / 16,
+			Weigh:           weighDoc,
+			IsNotFound:      isNotFound,
+			Clock:           o.Clock,
+			Observer:        newObserver(o.Metrics, CacheChannels),
+			Logger:          logger,
+		})
+		if err != nil {
+			_ = s.sets.Close()
+			_ = s.byLogin.Close()
+			_ = s.byID.Close()
+			return nil, err
+		}
+	}
 	return s, nil
 }
 
@@ -299,7 +350,11 @@ func (wallClock) Now() time.Time { return time.Now() }
 // close the Store.
 func (s *Service) Close() error {
 	s.StopWarmer()
-	return errors.Join(s.sets.Close(), s.byLogin.Close(), s.byID.Close())
+	err := errors.Join(s.sets.Close(), s.byLogin.Close(), s.byID.Close())
+	if s.docs != nil {
+		err = errors.Join(err, s.docs.Close())
+	}
+	return err
 }
 
 // Registry returns the provider registry.
@@ -343,7 +398,7 @@ func (s *Service) Emotes(ctx context.Context, scope Scope, providers []emote.Pro
 		return res, ErrTooManyProviders
 	}
 	res.n = len(providers)
-	keys, err := s.keys(scope, providers)
+	keys, docs, err := s.keys(scope, providers)
 	if err != nil {
 		return res, err
 	}
@@ -354,7 +409,19 @@ func (s *Service) Emotes(ctx context.Context, scope Scope, providers []emote.Pro
 	for i, p := range providers {
 		it := &res.items[i]
 		it.Provider = p
-		v, m, ok := s.sets.GetFresh(keys[i], pol)
+		var (
+			v  *Set
+			m  cache.Meta
+			ok bool
+		)
+		if docs&(1<<i) != 0 {
+			var d *channelDoc
+			if d, m, ok = s.docs.GetFresh(keys[i], pol); ok {
+				v = docSet(d, &m, scope)
+			}
+		} else {
+			v, m, ok = s.sets.GetFresh(keys[i], pol)
+		}
 		if !ok {
 			pending++
 			continue
@@ -378,6 +445,16 @@ func (s *Service) Emotes(ctx context.Context, scope Scope, providers []emote.Pro
 		}
 		prov, _ := s.reg.Get(p)
 		key := keys[i]
+		if docs&(1<<i) != 0 {
+			d, _, _ := s.nativeDirectory(scope, p)
+			login, _ := d.NormalizeLogin(scope.channel.Login)
+			g.Go(func() error {
+				doc, m, err := s.docs.Get(gctx, key, pol, s.docLoader(d, login))
+				outs[i] = out{docSet(doc, &m, scope), m, err}
+				return nil
+			})
+			continue
+		}
 		g.Go(func() error {
 			load := s.loader(prov, scope)
 			v, m, err := s.sets.Get(gctx, key, pol, load)
@@ -415,8 +492,24 @@ func fill(it *ProviderResult, v *Set, m cache.Meta, err error) {
 }
 
 // keys builds the cache key of every provider. Channel keys share a single
-// allocation.
-func (s *Service) keys(scope Scope, providers []emote.Provider) ([MaxProviders]string, error) {
+// allocation. Bit i of docs is set when provider i's set is read from a
+// directory document, keys[i] then being the document key.
+func (s *Service) keys(scope Scope, providers []emote.Provider) (keys [MaxProviders]string, docs uint32, err error) {
+	keys, err = s.setKeys(scope, providers)
+	if err != nil || !scope.isChannel || len(s.dirs) == 0 {
+		return keys, 0, err
+	}
+	for i, p := range providers {
+		if _, key, ok := s.nativeDirectory(scope, p); ok {
+			keys[i] = key
+			docs |= 1 << i
+		}
+	}
+	return keys, docs, nil
+}
+
+// setKeys builds the emote-set cache key of every provider.
+func (s *Service) setKeys(scope Scope, providers []emote.Provider) ([MaxProviders]string, error) {
 	var keys [MaxProviders]string
 	size := 0
 	for i, p := range providers {

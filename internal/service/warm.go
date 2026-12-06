@@ -24,8 +24,9 @@ type WarmOptions struct {
 	OnRefresh func(p emote.Provider, err error)
 }
 
-// StartWarmer starts a goroutine that keeps every provider's GLOBAL set
-// fresh: it refreshes each one immediately, then again shortly before its
+// StartWarmer starts a goroutine that keeps every stable provider's GLOBAL
+// set fresh (experimental providers, whose upstreams are unofficial, are
+// only called on demand): it refreshes each one immediately, then again shortly before its
 // soft TTL (cache.Refresh), so requests for global emotes never wait for an
 // upstream. It returns at once; requests arriving before the first refresh
 // completes simply load synchronously. A second call is a no-op. Stop it
@@ -69,7 +70,10 @@ func (s *Service) StopWarmer() {
 }
 
 func (s *Service) warmLoop(ctx context.Context, o WarmOptions) {
-	names := s.reg.Names()
+	names := s.reg.Stable()
+	if len(names) == 0 {
+		return
+	}
 	next := make([]time.Time, len(names)) // zero: due now
 	soft := s.globalPolicy.Soft
 	lead := time.Duration(float64(soft) * o.Lead)

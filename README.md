@@ -14,7 +14,6 @@ about the API's compatibility promises and about running your own instance.
 Contents: [Quick examples](#quick-examples) ·
 [v1 compatibility](#v1-compatibility) · [Self-hosting](#self-hosting) ·
 [Configuration](#configuration) · [Caching](#caching) ·
-[Behind Cloudflare or a reverse proxy](#behind-cloudflare-or-a-reverse-proxy) ·
 [Health checks](#health-checks) · [Metrics](#metrics) ·
 [Upgrading from 1.x](#upgrading-from-1x) · [Development](#development) ·
 [License](#license)
@@ -109,9 +108,6 @@ Deliberate differences:
 - **FrankerFaceZ global emotes** contain only FFZ's default sets
   (`default_sets` of `/v1/set/global`), not every set the endpoint returns.
 - **Empty global results** are `[]` instead of `null`.
-- **`/dashboard` was removed.** Use the Prometheus metrics on the private
-  `METRICS_ADDR` listener instead ([Metrics](#metrics)). `DASHBOARD_LOGIN` and
-  `DASHBOARD_PASSWORD` are ignored with a warning.
 
 ## Self-hosting
 
@@ -121,20 +117,12 @@ Redis or Valkey is optional.
 
 ### Docker
 
-Images are published for `linux/amd64` and `linux/arm64`:
-
-| Image | Notes |
-|---|---|
-| `ghcr.io/adiq/temotes` | Preferred name from 2.0 on. |
-| `ghcr.io/adiq/temotes/temotes` | The name 1.x was published under. It receives the same images, so existing deployments keep updating. |
+Images are published for `linux/amd64` and `linux/arm64` as
+`ghcr.io/adiq/temotes`.
 
 Tags: `latest` (newest stable release), `2`, `2.x`, `2.x.y`, `v2.x.y` and
 `sha-<commit>`. Pre-releases (e.g. `v2.1.0-rc.1`) only get their exact
 version tags and `sha-<commit>`.
-
-If you run `ghcr.io/adiq/temotes/temotes:latest`, the 2.x release replaces 1.x
-on your next pull. Read [Upgrading from 1.x](#upgrading-from-1x) first; in
-particular, health checks that call `curl` or `wget` stop working.
 
 ```sh
 cp .env.example .env    # then set TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET
@@ -159,38 +147,6 @@ docker compose up -d --build    # always build from this checkout
 
 Set `TEMOTES_IMAGE=ghcr.io/adiq/temotes:2` (or an exact version) in your shell
 or in a `.env` next to `compose.yaml` to pin the image.
-
-### Docker Swarm with secrets
-
-Every variable `FOO` can be read from a file named by `FOO_FILE`, which is how
-Swarm and Kubernetes secrets are mounted:
-
-```sh
-printf %s "$TWITCH_CLIENT_ID"     | docker secret create twitch_client_id -
-printf %s "$TWITCH_CLIENT_SECRET" | docker secret create twitch_client_secret -
-```
-
-```yaml
-services:
-  temotes:
-    image: ghcr.io/adiq/temotes:2
-    environment:
-      TWITCH_CLIENT_ID_FILE: /run/secrets/twitch_client_id
-      TWITCH_CLIENT_SECRET_FILE: /run/secrets/twitch_client_secret
-      REDIS_ADDR: valkey:6379
-    secrets: [twitch_client_id, twitch_client_secret]
-    ports: ["5000:5000"]
-    deploy:
-      replicas: 2
-  valkey:
-    image: valkey/valkey:9-alpine
-    command: ["valkey-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru", "--save", "", "--appendonly", "no"]
-secrets:
-  twitch_client_id:
-    external: true
-  twitch_client_secret:
-    external: true
-```
 
 With more than one replica, use Redis/Valkey so the replicas share one cache
 and one upstream refresh per entry.
@@ -243,7 +199,7 @@ a startup error.
 | `RATE_LIMIT_ENABLED` | `true` | Turn the limiter on or off. |
 | `RATE_LIMIT_MAX` | `10` | Requests allowed per window. |
 | `RATE_LIMIT_TIME` | `10` | Window length. |
-| `TRUSTED_PROXIES` | *(empty)* | Comma-separated CIDRs or IPs of reverse proxies allowed to set `CLIENT_IP_HEADER`. Empty: the header is ignored. See [below](#behind-cloudflare-or-a-reverse-proxy). |
+| `TRUSTED_PROXIES` | *(empty)* | Comma-separated CIDRs or IPs of reverse proxies allowed to set `CLIENT_IP_HEADER`. Empty: the header is ignored. |
 | `CLIENT_IP_HEADER` | `CF-Connecting-IP` | Header carrying the real client IP (`CF-Connecting-IP`, `X-Real-IP`, `X-Forwarded-For`, ...). |
 | **Shared cache (Redis / Valkey)** | | |
 | `REDIS_ADDR` | *(empty = in-process cache only)* | `host:port` of Redis or Valkey. |
@@ -262,8 +218,6 @@ a startup error.
 | **Logging** | | |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
 | `LOG_FORMAT` | `json` | `json` or `text`. |
-| **Removed** | | |
-| `DASHBOARD_LOGIN`, `DASHBOARD_PASSWORD` | | The 1.x dashboard is gone; these are ignored with a startup warning. |
 
 ## Caching
 
@@ -297,42 +251,6 @@ With the defaults, channel emotes are at most 5 minutes old under normal
 operation, global emotes 15 minutes. More detail in
 [docs/architecture.md](docs/architecture.md).
 
-## Behind Cloudflare or a reverse proxy
-
-**Client IP.** Rate limiting is per client IP (IPv6 per /64). temotes honours
-`CLIENT_IP_HEADER` **only** for requests whose TCP peer is in
-`TRUSTED_PROXIES`; otherwise anyone could pick their own rate-limit bucket by
-sending the header. Consequently, **without `TRUSTED_PROXIES` every client
-behind the proxy shares the proxy's bucket** (the server logs a warning at
-startup).
-
-- Behind Cloudflare: `TRUSTED_PROXIES` = Cloudflare's IPv4 and IPv6 ranges from
-  <https://www.cloudflare.com/ips/>, `CLIENT_IP_HEADER=CF-Connecting-IP`.
-- Behind nginx/Traefik/Caddy on the same host or network: `TRUSTED_PROXIES` =
-  that proxy's address or subnet (e.g. the Docker network `172.16.0.0/12`),
-  `CLIENT_IP_HEADER=X-Forwarded-For` or `X-Real-IP`. `X-Forwarded-For` is
-  read right to left, skipping trusted proxies.
-- Both: list both the Cloudflare ranges and your proxy's address.
-
-**Edge caching on Cloudflare.** Cloudflare does not cache JSON by default. A
-Cache Rule makes it absorb most traffic for popular channels:
-
-- *When incoming requests match:* `(starts_with(http.request.uri.path, "/v1/") or starts_with(http.request.uri.path, "/v2/"))`
-  (add `and http.host eq "emotes.example.com"` if the zone serves other hosts)
-- *Then:* **Eligible for cache**; Edge TTL: *Use cache-control header if
-  present, use default Cloudflare caching behavior if not*; Browser TTL:
-  *Respect origin*.
-
-temotes sends `Cache-Control: public, max-age=<min(soft TTL, 60)>,
-stale-while-revalidate=<min(soft TTL, 3600)>` on emote lists and channel
-lookups, `max-age=5` on lists where a provider is degraded, `PROXY_MAX_AGE`
-on image redirects, `max-age=min(CACHE_NEGATIVE_TTL, 60)` on "user not found"
-and `no-store` on every other error, so edge copies expire within a minute.
-Responses carry strong `ETag`s that are identical across replicas.
-
-Do not cache `/livez`, `/readyz` or the metrics port (which must not be
-reachable through the proxy at all).
-
 ## Health checks
 
 | Endpoint | Meaning |
@@ -352,14 +270,12 @@ checks). Use the built-in subcommand instead: `temotes healthcheck` requests
 200, 1 otherwise. `-url` probes another URL, e.g. `/livez`.
 
 Because `/readyz` includes the Redis/Valkey ping, a Valkey outage marks
-temotes unhealthy although it keeps serving from memory and upstreams. Plain
-Docker only reports that; Swarm replaces unhealthy tasks. If you would rather
-keep temotes running through a Valkey outage under Swarm, probe liveness
-instead: `["CMD", "/temotes", "healthcheck", "-url", "http://127.0.0.1:5000/livez"]`.
+temotes unhealthy although it keeps serving from memory and upstreams. To
+probe liveness instead: `["CMD", "/temotes", "healthcheck", "-url", "http://127.0.0.1:5000/livez"]`.
 
 - **Docker:** the image declares
   `HEALTHCHECK CMD ["/temotes", "healthcheck"]`; nothing to configure.
-- **Docker Compose / Swarm:** inherited from the image. If you override it,
+- **Docker Compose:** inherited from the image. If you override it,
   use the exec form, since there is no shell for `CMD-SHELL`:
 
   ```yaml
@@ -411,14 +327,11 @@ full list is in [docs/operations.md](docs/operations.md#metrics).
   (`temotes:v2:`) and never reads 1.x keys. They expire on their own, or you
   can delete them (for example with `FLUSHDB` on a database used only by
   temotes).
-- **The dashboard is gone.** Use [Metrics](#metrics).
 - **The image has no shell, curl or wget** and runs as a non-root user.
   Replace `curl`/`wget` health checks in your compose or stack files with
   `["CMD", "/temotes", "healthcheck"]` (or delete them; the image has one
   built in) **before** you pull 2.x, otherwise the container is reported
-  unhealthy and Swarm keeps restarting it ([Health checks](#health-checks)).
-  The image is published under a new, shorter name as well as the old one
-  ([Docker](#docker)).
+  unhealthy ([Health checks](#health-checks)).
 - API behaviour changes are listed under [v1 compatibility](#v1-compatibility).
 
 ## Development

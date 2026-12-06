@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -97,6 +98,7 @@ func runServer(ctx context.Context, cfg config.Config, log *slog.Logger, hooks s
 			Password:  cfg.Redis.Password,
 			DB:        cfg.Redis.DB,
 			KeyPrefix: cfg.Redis.KeyPrefix,
+			TLS:       redisTLS(cfg.Redis.TLS),
 		})
 		if err != nil {
 			return fmt.Errorf("redis/valkey at %s is unreachable: %w", cfg.Redacted()["redis_addr"], err)
@@ -311,4 +313,12 @@ func (r *readiness) Ping(ctx context.Context) error {
 		return nil
 	}
 	return r.store.Ping(ctx)
+}
+
+// redisTLS returns the TLS settings for a rediss:// address, or nil.
+func redisTLS(enabled bool) *tls.Config {
+	if !enabled {
+		return nil
+	}
+	return &tls.Config{MinVersion: tls.VersionTLS12}
 }

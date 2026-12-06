@@ -202,7 +202,7 @@ a startup error.
 | `TRUSTED_PROXIES` | *(empty)* | Comma-separated CIDRs or IPs of reverse proxies allowed to set `CLIENT_IP_HEADER`. Empty: the header is ignored. |
 | `CLIENT_IP_HEADER` | `CF-Connecting-IP` | Header carrying the real client IP (`CF-Connecting-IP`, `X-Real-IP`, `X-Forwarded-For`, ...). |
 | **Shared cache (Redis / Valkey)** | | |
-| `REDIS_ADDR` | *(empty = in-process cache only)* | `host:port` of Redis or Valkey. |
+| `REDIS_ADDR` | *(empty = in-process cache only)* | `host:port` of Redis or Valkey, or a URL: `redis://[user:password@]host[:port][/db]` (`rediss://` for TLS). The variables below override the URL's parts. |
 | `REDIS_USERNAME` | *(empty)* | ACL user name. |
 | `REDIS_PASSWORD` | *(empty)* | Password. |
 | `REDIS_DB` | `0` | Database number. |

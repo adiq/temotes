@@ -39,7 +39,9 @@ TRUSTED_PROXIES=
 CLIENT_IP_HEADER=CF-Connecting-IP
 
 # --- Shared store (Redis / Valkey) -------------------------------------------
-# Empty REDIS_ADDR = in-memory cache only (single instance).
+# Empty REDIS_ADDR = in-memory cache only (single instance). Either host:port
+# or a URL: redis://[user:password@]host[:port][/db] (rediss:// for TLS).
+# REDIS_USERNAME, REDIS_PASSWORD and REDIS_DB override the URL's parts.
 REDIS_ADDR=
 REDIS_USERNAME=
 REDIS_PASSWORD=

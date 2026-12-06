@@ -163,7 +163,7 @@ func TestOverrides(t *testing.T) {
 	if c.ServerAddr != ":8080" || c.ProxyMaxAge != time.Minute || c.RateLimit != (RateLimit{false, 5, 30 * time.Second}) {
 		t.Errorf("server/ratelimit: %+v", c.Redacted())
 	}
-	if c.Redis != (Redis{"redis:6379", "u", "p", 3, "x:"}) || !c.Redis.Enabled() {
+	if c.Redis != (Redis{Addr: "redis:6379", Username: "u", Password: "p", DB: 3, KeyPrefix: "x:"}) || !c.Redis.Enabled() {
 		t.Errorf("redis: %+v", c.Redis)
 	}
 	if c.Cache.TTLGlobalEmotes != time.Second || c.Cache.TTLChannelEmotes != 2*time.Second ||
@@ -357,11 +357,62 @@ func TestRedaction(t *testing.T) {
 	if r["twitch_client_id"] != "cid" || r["rate_limit_max"] != 10 {
 		t.Errorf("non-secret fields missing: %v", r)
 	}
-	if got := r["redis_addr"]; got != "redis://user:xxxxx@redis:6379/0" {
+	if got := r["redis_addr"]; got != "redis:6379" { // URL credentials are split off at load time
 		t.Errorf("redis_addr = %v", got)
 	}
 	empty, _ := load(t, base(), nil)
 	if empty.Redacted()["redis_password"] != "" {
 		t.Error("unset secret should render empty")
+	}
+}
+
+func TestRedisAddrURL(t *testing.T) {
+	base := map[string]string{"TWITCH_CLIENT_ID": "id", "TWITCH_CLIENT_SECRET": "secret"}
+	load := func(extra map[string]string) (Config, error) {
+		env := map[string]string{}
+		for k, v := range base {
+			env[k] = v
+		}
+		for k, v := range extra {
+			env[k] = v
+		}
+		return Load(func(k string) string { return env[k] }, func(string) ([]byte, error) { return nil, errors.New("no file") })
+	}
+
+	c, err := load(map[string]string{"REDIS_ADDR": "redis://default:s3cr~et@valkey.railway.internal:6379/2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Redis.Addr != "valkey.railway.internal:6379" || c.Redis.Username != "default" || c.Redis.Password != "s3cr~et" || c.Redis.DB != 2 || c.Redis.TLS {
+		t.Fatalf("unexpected redis config: %+v", c.Redis.Addr)
+	}
+
+	c, err = load(map[string]string{"REDIS_ADDR": "rediss://h", "REDIS_USERNAME": "u", "REDIS_PASSWORD": "p", "REDIS_DB": "5"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Redis.Addr != "h:6379" || c.Redis.Username != "u" || c.Redis.Password != "p" || c.Redis.DB != 5 || !c.Redis.TLS {
+		t.Fatalf("explicit variables must win and rediss must enable TLS")
+	}
+
+	c, err = load(map[string]string{"REDIS_ADDR": "[::1]:6379"})
+	if err != nil || c.Redis.Addr != "[::1]:6379" {
+		t.Fatalf("plain host:port must pass through: %v", err)
+	}
+
+	for _, bad := range []string{
+		"redis://default:hunter2@valkey.railway.internal:6379:6379",
+		"default:hunter2@host:6379",
+		"http://hunter2@host",
+		"justahost",
+		"redis://u:hunter2@host/notanumber",
+	} {
+		_, err := load(map[string]string{"REDIS_ADDR": bad})
+		if err == nil {
+			t.Fatalf("%q: expected an error", bad)
+		}
+		if strings.Contains(err.Error(), "hunter2") {
+			t.Fatalf("error leaks the password: %v", err)
+		}
 	}
 }

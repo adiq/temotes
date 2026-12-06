@@ -84,6 +84,8 @@ type Redis struct {
 	Password  string
 	DB        int
 	KeyPrefix string
+	// TLS is set by a rediss:// (or valkeys://) REDIS_ADDR.
+	TLS bool
 }
 
 // Enabled reports whether a Redis/Valkey store is configured.
@@ -180,6 +182,7 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 	c.Redis.Password = l.str("REDIS_PASSWORD", "")
 	c.Redis.DB = l.integer("REDIS_DB", 0, 0, math.MaxInt32)
 	c.Redis.KeyPrefix = l.str("REDIS_KEY_PREFIX", DefaultRedisKeyPrefix)
+	l.redisAddr(&c.Redis)
 
 	mb := l.integer("CACHE_MEMORY_MB", DefaultCacheMemoryMB, 1, maxCacheMemoryMB)
 	c.Cache.MemoryBytes = int64(mb) << 20
@@ -328,6 +331,60 @@ type loader struct {
 	errs     []error
 	warns    []string
 	failed   map[string]bool // variables whose _FILE could not be read
+}
+
+// redisAddr normalises REDIS_ADDR. It accepts host:port or a connection URL
+// (redis://, rediss://, valkey://, valkeys://) such as hosting platforms
+// hand out: redis://user:password@host:6379/0. Parts of the URL fill
+// REDIS_USERNAME, REDIS_PASSWORD and REDIS_DB only where those are not set
+// explicitly. Error messages never echo the value: it may hold a password.
+func (l *loader) redisAddr(r *Redis) {
+	if r.Addr == "" {
+		return
+	}
+	if !strings.Contains(r.Addr, "://") {
+		host, port, err := net.SplitHostPort(r.Addr)
+		if err != nil || host == "" || port == "" || strings.Contains(r.Addr, "@") {
+			l.errf("REDIS_ADDR: must be host:port or a redis:// URL")
+			r.Addr = ""
+		}
+		return
+	}
+	u, err := url.Parse(r.Addr)
+	r.Addr = ""
+	if err != nil || u.Hostname() == "" || (strings.Contains(u.Hostname(), ":") && !strings.HasPrefix(u.Host, "[")) {
+		l.errf("REDIS_ADDR: not a valid URL (expected redis://[user:password@]host[:port][/db])")
+		return
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "redis", "valkey":
+	case "rediss", "valkeys":
+		r.TLS = true
+	default:
+		l.errf("REDIS_ADDR: unsupported URL scheme %q (use redis:// or rediss://)", u.Scheme)
+		return
+	}
+	port := u.Port()
+	if port == "" {
+		port = "6379"
+	}
+	if u.User != nil {
+		if r.Username == "" {
+			r.Username = u.User.Username()
+		}
+		if pw, ok := u.User.Password(); ok && r.Password == "" {
+			r.Password = pw
+		}
+	}
+	if db := strings.Trim(u.Path, "/"); db != "" && l.raw("REDIS_DB") == "" {
+		n, err := strconv.Atoi(db)
+		if err != nil || n < 0 {
+			l.errf("REDIS_ADDR: database in the URL path must be a whole number")
+			return
+		}
+		r.DB = n
+	}
+	r.Addr = net.JoinHostPort(u.Hostname(), port)
 }
 
 func (l *loader) errf(format string, a ...any) { l.errs = append(l.errs, fmt.Errorf(format, a...)) }

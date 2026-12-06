@@ -6,7 +6,7 @@ provider-agnostic. This walk-through uses a fictional provider `xyz`; the
 BetterTTV provider (`internal/provider/bttv`) is the smallest real example to
 copy from.
 
-New providers are available in **v2 only**. v1 is frozen: its service names
+New providers are available in **v2 only**. v1 is deprecated and frozen: its service names
 and its numeric `provider` field cover exactly Twitch, 7TV, BetterTTV and
 FrankerFaceZ, and emotes of any other provider are skipped by the v1 encoder.
 

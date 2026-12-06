@@ -82,12 +82,11 @@
         <fieldset class="field">
           <legend>API version</legend>
           <div class="seg">
-            <label><input type="radio" name="version" value="v1"><span>v1</span></label>
-            <label><input type="radio" name="version" value="v2"><span>v2 preview</span></label>
+            <label><input type="radio" name="version" value="v2"><span>v2</span></label>
+            <label><input type="radio" name="version" value="v1"><span>v1 (deprecated)</span></label>
           </div>
         </fieldset>
         <button class="btn btn-sm" type="button" id="reset-settings">Reset to default</button>
-        <p class="hint">v2 is not deployed on the public instance yet. Point the base URL at a server that runs it.</p>
       </div>
     </details>
     <button type="submit" class="visually-hidden">Load emotes</button>
@@ -162,7 +161,7 @@
 </footer>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<noscript><p class="wrap">The explorer needs JavaScript. You can still call the API directly, e.g. <a href="https://emotes.adamcy.pl/v1/channel/xqc/emotes/all">/v1/channel/xqc/emotes/all</a>.</p></noscript>
+<noscript><p class="wrap">The explorer needs JavaScript. You can still call the API directly, e.g. <a href="https://emotes.adamcy.pl/v2/channels/xqc/emotes/all">/v2/channels/xqc/emotes/all</a>.</p></noscript>
 <script type="module" src="demo.js"></script>
 </body>
 </html>

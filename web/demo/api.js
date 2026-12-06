@@ -11,6 +11,10 @@
 //   }
 //   image: { scale: 1-4, url, width, height, format, animated, theme }
 //   (fields v1 does not know are null)
+//
+// v2 omits false booleans (`animated`, `zero_width`) and by default lists one
+// format per emote; older v2 servers sent explicit `false` and every format.
+// The normaliser and imagesByScale accept both.
 
 const V1_PROVIDERS = ['twitch', '7tv', 'bttv', 'ffz'];
 const FORMAT_RANK = { webp: 0, avif: 1, gif: 2, png: 3 };
@@ -89,7 +93,7 @@ function toError(entry, version, channel) {
     const routeMissing = version === 'v1' ? msg === 'Not Found' : !problem;
     if (routeMissing) {
       return new ApiError('route-not-found', version === 'v2'
-        ? 'This server does not serve v2 yet. Switch the API version back to v1 in Settings.'
+        ? 'This server does not serve v2. Check the API base URL, or switch the API version to v1 in Settings.'
         : 'This server does not know that route. Check the API base URL in Settings.');
     }
     return new ApiError('channel-not-found', `There is no Twitch channel called “${channel}”.`);
@@ -168,15 +172,15 @@ function v2Emote(e, scope) {
     code: e.code,
     provider: e.provider,
     scope,
-    animated: !!e.animated,
-    zeroWidth: !!e.zero_width,
+    animated: e.animated === true, // omitted when false
+    zeroWidth: e.zero_width === true,
     images: (e.images || []).map((i) => ({
       scale: i.scale,
       url: i.url,
       width: i.width || null,
       height: i.height || null,
       format: i.format || null,
-      animated: i.animated ?? null,
+      animated: i.animated === true, // omitted when false
       theme: i.theme || null,
     })),
   };
@@ -261,7 +265,11 @@ function rank(img, emote) {
   return r;
 }
 
-/** Best image per scale, as a Map(scale -> image), smallest scale first. */
+/**
+ * Best image per scale, as a Map(scale -> image), smallest scale first. With
+ * several renditions per scale (v2 with formats=all, or an older v2 server)
+ * prefer webp, the dark theme, and the animated rendition of an animated emote.
+ */
 export function imagesByScale(emote) {
   const by = new Map();
   for (const img of emote.images) {

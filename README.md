@@ -1,4 +1,4 @@
-#  ![](https://emotes.adamcy.pl/v1/channel/adiq/emotes/7tv/proxy?emote=Harambe&size=1x) tEmotes API
+#  ![](https://emotes.adamcy.pl/v2/channels/adiq/emotes/7tv/Harambe/image?scale=1) tEmotes API
 
 One HTTP API for Twitch chat emotes from **Twitch**, **7TV**, **BetterTTV** and
 **FrankerFaceZ**: global emotes, a channel's emotes, channel lookup and an
@@ -12,7 +12,7 @@ You do not need to install anything to use the API. The rest of this README is
 about the API's compatibility promises and about running your own instance.
 
 Contents: [Quick examples](#quick-examples) ·
-[v1 compatibility](#v1-compatibility) · [Self-hosting](#self-hosting) ·
+[v1 (deprecated)](#v1-deprecated-still-served-unchanged) · [Self-hosting](#self-hosting) ·
 [Configuration](#configuration) · [Caching](#caching) ·
 [Health checks](#health-checks) · [Metrics](#metrics) ·
 [Upgrading from 1.x](#upgrading-from-1x) · [Development](#development) ·
@@ -24,9 +24,55 @@ Providers are addressed by name: `twitch`, `7tv`, `bttv`, `ffz`, or `all`.
 Channels can be given as a Twitch login (`adiq`) or a numeric Twitch user id
 (`717013`).
 
-### v1
+### v2
 
-The original API. Its paths and payloads are frozen.
+The current API. A self-describing format: every emote carries its id, flags
+and images (scale, format, pixel size), and every list says what each
+provider contributed. By default an emote lists one format (its provider's
+default, animated where available) and one image per scale; `formats` is an
+ordered preference (`formats=avif,webp`) or `all`, and `theme`, `animated` and
+`scales` narrow the images further. `false` booleans are omitted. Errors are RFC 9457 `application/problem+json`. The
+OpenAPI 3.1 document is served at `/v2/openapi.json` (and `/v2/openapi.yaml`)
+and browsable on the [documentation site](https://adiq.github.io/temotes/).
+
+```sh
+# Providers (comma- or dot-separated, or "all")
+curl https://emotes.adamcy.pl/v2/global/emotes/7tv,bttv
+
+# A channel's emotes, preferring AVIF, then WebP, at scales 1 and 2
+curl 'https://emotes.adamcy.pl/v2/channels/adiq/emotes/all?formats=avif,webp&scales=1,2'
+
+# The channel itself
+curl https://emotes.adamcy.pl/v2/channels/twitch/adiq
+
+# Redirect (307) to one emote image
+curl -I 'https://emotes.adamcy.pl/v2/channels/adiq/emotes/all/Bedge/image?scale=2'
+
+# Provider names in canonical order
+curl https://emotes.adamcy.pl/v2/providers
+```
+
+```json
+{
+  "channel": {"id": "717013", "login": "adiq", "display_name": "adiq", "avatar": "https://...", "platform": "twitch"},
+  "providers": [{"name": "7tv", "status": "ok", "count": 42}, {"name": "bttv", "status": "not_found", "count": 0}],
+  "emotes": [
+    {"id": "01F6MXJD8R000F76KNAAV5HDGD", "code": "Bedge", "provider": "7tv",
+     "images": [{"scale": 1, "format": "webp", "url": "https://cdn.7tv.app/emote/01F6MXJD8R000F76KNAAV5HDGD/1x.webp", "width": 32, "height": 32}, "..."]}
+  ]
+}
+```
+
+A provider's `status` is `ok`, `degraded` (stale data served because the
+provider is failing), `not_found` (the provider does not know the channel) or
+`unavailable` (it failed and nothing was cached). Lists with a degraded or
+unavailable provider carry the header `X-Temotes-Degraded: true`.
+
+### v1 (deprecated)
+
+The original API, still served with its exact paths and payloads but no new
+features; new integrations should use v2 (see the
+[migration table](https://adiq.github.io/temotes/#migrating-from-v1)).
 
 ```sh
 # Global emotes of 7TV and BetterTTV (services joined with ".")
@@ -51,54 +97,14 @@ An emote in v1 looks like this (`provider`: 0 Twitch, 1 7TV, 2 BetterTTV,
 
 Errors are `{"error":"<message>"}` with a matching HTTP status.
 
-### v2
+## v1 (deprecated, still served unchanged)
 
-A self-describing format: every emote carries all its image renditions
-(scale, format, animation, theme, pixel size), and every list says what each
-provider contributed. Errors are RFC 9457 `application/problem+json`. The
-OpenAPI 3.1 document is served at `/v2/openapi.json` (and `/v2/openapi.yaml`)
-and browsable on the [documentation site](https://adiq.github.io/temotes/).
-
-```sh
-# Providers (comma- or dot-separated, or "all")
-curl https://emotes.adamcy.pl/v2/global/emotes/7tv,bttv
-
-# A channel's emotes, keeping only WebP renditions at scales 1 and 2
-curl 'https://emotes.adamcy.pl/v2/channels/adiq/emotes/all?formats=webp&scales=1,2'
-
-# The channel itself
-curl https://emotes.adamcy.pl/v2/channels/adiq
-
-# Redirect (307) to one emote image
-curl -I 'https://emotes.adamcy.pl/v2/channels/adiq/emotes/all/Bedge/image?scale=2'
-
-# Provider names in canonical order
-curl https://emotes.adamcy.pl/v2/providers
-```
-
-```json
-{
-  "channel": {"id": "717013", "login": "adiq", "display_name": "adiq", "avatar": "https://...", "platform": "twitch"},
-  "providers": [{"name": "7tv", "status": "ok", "count": 42}, {"name": "bttv", "status": "not_found", "count": 0}],
-  "emotes": [
-    {"id": "01F6MXJD8R000F76KNAAV5HDGD", "code": "Bedge", "provider": "7tv", "animated": false, "zero_width": false,
-     "images": [{"scale": 1, "format": "webp", "animated": false, "url": "https://cdn.7tv.app/emote/01F6MXJD8R000F76KNAAV5HDGD/1x.webp", "width": 32, "height": 32}]}
-  ]
-}
-```
-
-A provider's `status` is `ok`, `degraded` (stale data served because the
-provider is failing), `not_found` (the provider does not know the channel) or
-`unavailable` (it failed and nothing was cached). Lists with a degraded or
-unavailable provider carry the header `X-Temotes-Degraded: true`.
-
-v2 is new in temotes 2.0; on the public instance it becomes available once
-that instance runs 2.x.
-
-## v1 compatibility
-
-`/v1` keeps the paths, query parameters, status codes and JSON payloads of
-temotes 1.x; existing clients do not need changes. The test suite compares v1
+v1 is deprecated in favour of v2 but keeps working: `/v1` keeps the paths,
+query parameters, status codes and JSON payloads of temotes 1.x, so existing
+clients do not need changes. Its responses only gain the headers
+`Deprecation: @1796515200` (RFC 9745; 2026-12-06) and
+`Link: <https://adiq.github.io/temotes/#migrating-from-v1>; rel="deprecation"`.
+No shutdown date has been decided. The test suite compares v1
 responses byte for byte against recorded 1.x responses (`testdata/golden/v1`).
 
 Deliberate differences:
@@ -332,7 +338,7 @@ full list is in [docs/operations.md](docs/operations.md#metrics).
   `["CMD", "/temotes", "healthcheck"]` (or delete them; the image has one
   built in) **before** you pull 2.x, otherwise the container is reported
   unhealthy ([Health checks](#health-checks)).
-- API behaviour changes are listed under [v1 compatibility](#v1-compatibility).
+- API behaviour changes are listed under [v1 (deprecated)](#v1-deprecated-still-served-unchanged).
 
 ## Development
 

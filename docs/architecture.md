@@ -27,8 +27,8 @@ request is answered and where the code lives.
 | Route | Served by |
 |---|---|
 | `GET /livez`, `GET /readyz` | `httpapi` (plain text, never cached, not rate limited). `/readyz` fails while shutting down and when the Redis/Valkey `PING` fails. |
-| `GET /v1/global/emotes/{services}`, `/v1/channel/{channel}/emotes/{services}`, `/v1/channel/{channel}/emotes/{services}/proxy`, `/v1/channel/{channel}/id` | `httpapi/v1`: hand-written handlers reproducing 1.x byte for byte, including its error precedence, case-insensitive paths and trailing slashes. |
-| `GET /v2/providers`, `/v2/global/emotes/{providers}`, `/v2/channels/{channel}`, `/v2/channels/{channel}/emotes/{providers}`, `.../{code}/image`, `/v2/openapi.json`, `/v2/openapi.yaml` | `httpapi/v2`: [huma](https://huma.rocks) operations for routing, validation, RFC 9457 errors and the OpenAPI 3.1 document; the hot list routes still write pre-encoded bodies themselves. |
+| `GET /v1/global/emotes/{services}`, `/v1/channel/{channel}/emotes/{services}`, `/v1/channel/{channel}/emotes/{services}/proxy`, `/v1/channel/{channel}/id` | `httpapi/v1`: hand-written handlers reproducing 1.x byte for byte, including its error precedence, case-insensitive paths and trailing slashes. v1 is deprecated: a middleware adds `Deprecation` and `Link` (RFC 9745) headers to every `/v1` response. |
+| `GET /v2/providers`, `/v2/global/emotes/{providers}`, `/v2/channels/{platform}/{channel}` (`{platform}`: `twitch`; unknown platforms are a 404), `/v2/channels/{channel}/emotes/{providers}`, `.../{code}/image`, `/v2/openapi.json`, `/v2/openapi.yaml` | `httpapi/v2`: [huma](https://huma.rocks) operations for routing, validation, RFC 9457 errors and the OpenAPI 3.1 document; the hot list routes still write pre-encoded bodies themselves. |
 | anything else | JSON `404` (or `405` with `Allow` for a known path and another method); problem+json under `/v2/`. |
 
 The private listener (`METRICS_ADDR`) has its own mux from `obs.DebugMux`:
@@ -44,7 +44,8 @@ A channel emote request, e.g. `GET /v1/channel/adiq/emotes/7tv.bttv`:
 
 1. **Middleware** (outermost first): panic recovery → client IP (honours
    `CLIENT_IP_HEADER` only from `TRUSTED_PROXIES`) → access log → metrics
-   (labelled by route pattern) → CORS → rate limiter → compression.
+   (labelled by route pattern) → CORS → v1 deprecation headers → rate
+   limiter → compression.
 2. **Resolve the channel.** A non-zero number is a Twitch user id and is used
    as is (v1 rule); anything else is a login, resolved through Twitch Helix
    via the user cache (`ResolveChannel`). Unknown users are cached as
@@ -109,14 +110,20 @@ JSON is not marshalled per request.
   emotes into that version's JSON array **elements** (encoded emotes joined by
   commas, without brackets). When a set is loaded, every registered encoder
   runs once and the fragments are stored on the immutable `service.Set`,
-  together with a content hash and an index by emote code (for the image
-  redirect endpoints).
+  together with a content hash (over the fragments and the normalised emotes)
+  and an index by emote code (for the image redirect endpoints). The v2
+  fragment is the default view: one format per emote (the provider default:
+  the format of the emote's first image with the wanted animation state),
+  animated where available, dark Twitch images, every scale.
 - The shared tier stores only the normalised emotes in a compact binary
   format; fragments, hash and index are rebuilt when a set is read from Redis.
 - A response for several providers is the concatenation `[` + fragment₁ + `,`
   + fragment₂ + ... + `]` (v2 wraps it in its `channel`/`providers`/`emotes`
-  object). When v2 filter parameters are given, the filtered emotes are encoded
-  once per distinct response and then cached like any other body.
+  object). When v2 query parameters select anything but the default view
+  (`formats` preference or `all`, `theme`, `animated=false`, `scales`), the
+  selected emotes are encoded once per distinct response and then cached like
+  any other body. Explicit defaults (`animated=true`, `theme=dark`, every
+  scale) canonicalise to the default view.
 - Assembled bodies are kept in a bounded **response cache** keyed by the view,
   the scope and the content hashes and statuses of their sets. A key therefore
   never goes stale: when a set changes, the next request computes a new key and
@@ -127,9 +134,9 @@ JSON is not marshalled per request.
   escaping included), which keeps v1 byte-identical to 1.x.
 
 The response cache is sized `CACHE_MEMORY_MB / 4`, clamped to 4-64 MiB, on
-top of the set caches. The channel object of v2 channel routes and the v2
-filter parameters (`formats`, `scales`, `theme`, `animated`) are part of the
-response cache key. v1 keys ignore provider statuses, since a v1 body depends
+top of the set caches. The channel object of v2 channel routes and the
+canonical v2 query parameters (`formats` in order, `scales`, `theme`,
+`animated`) are part of the response cache key. v1 keys ignore provider statuses, since a v1 body depends
 only on the data.
 
 ## Upstreams

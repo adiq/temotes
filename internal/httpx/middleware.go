@@ -140,7 +140,8 @@ func Metrics(m HTTPMetrics) func(http.Handler) http.Handler {
 }
 
 // CORS makes the fully public API callable from any origin:
-// Access-Control-Allow-Origin: * and exposed ETag / X-RateLimit-* on every
+// Access-Control-Allow-Origin: * and exposed ETag / X-RateLimit-* /
+// Deprecation / Link on every
 // response. A preflight (OPTIONS with Origin and
 // Access-Control-Request-Method) is answered 204 here, without reaching the
 // rest of the chain: methods GET, HEAD, OPTIONS; the requested headers are
@@ -148,7 +149,7 @@ func Metrics(m HTTPMetrics) func(http.Handler) http.Handler {
 // reflection is safe); Access-Control-Max-Age: 86400.
 func CORS() func(http.Handler) http.Handler {
 	const (
-		exposed = "ETag, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After"
+		exposed = "ETag, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After, Deprecation, Link"
 		methods = "GET, HEAD, OPTIONS"
 	)
 	return func(next http.Handler) http.Handler {

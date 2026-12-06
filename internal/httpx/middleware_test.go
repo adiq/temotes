@@ -130,7 +130,7 @@ func TestCORS(t *testing.T) {
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, r)
 	if !reached || rec.Header().Get("Access-Control-Allow-Origin") != "*" ||
-		rec.Header().Get("Access-Control-Expose-Headers") != "ETag, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After" {
+		rec.Header().Get("Access-Control-Expose-Headers") != "ETag, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After, Deprecation, Link" {
 		t.Errorf("simple: %v", rec.Header())
 	}
 }

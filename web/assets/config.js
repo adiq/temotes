@@ -2,7 +2,7 @@
 // the demo at another temotes instance (users can still override it in the
 // demo's settings panel or with ?api=… in the demo URL).
 export const DEFAULT_API_BASE = 'https://emotes.adamcy.pl';
-export const DEFAULT_VERSION = 'v1'; // 'v1' (stable) or 'v2' (preview)
+export const DEFAULT_VERSION = 'v2'; // 'v2' or 'v1' (deprecated)
 
 // Canonical provider order. `v1` is the integer v1 uses in its payloads.
 export const PROVIDERS = [

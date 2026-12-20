@@ -6,10 +6,10 @@ require (
 	github.com/alicebob/miniredis/v2 v2.41.0
 	github.com/cespare/xxhash/v2 v2.3.0
 	github.com/danielgtaylor/huma/v2 v2.41.0
-	github.com/klauspost/compress v1.20.5
+	github.com/klauspost/compress v1.21.0
 	github.com/maypok86/otter/v2 v2.4.0
 	github.com/prometheus/client_golang v1.25.0
-	github.com/redis/rueidis v1.0.80
+	github.com/redis/rueidis v1.0.81
 	golang.org/x/sync v0.25.0
 )
 
